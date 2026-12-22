@@ -1,3 +1,4 @@
+
 server:
   port: 8080
 
@@ -21,3 +22,8 @@ spring:
 logging:
   level:
     org.springframework.web: INFO
+    org.springframework.security: DEBUG
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration: 86400000
