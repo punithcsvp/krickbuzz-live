@@ -1,4 +1,4 @@
-
+import MatchDashboard from "./MatchDashboard";
 import { useState } from "react";
 import {
   Activity,
@@ -235,17 +235,8 @@ export default function App() {
       )}
 
       {page === "dashboard" && user && (
-        <section className="dashboard">
-          <div className="live-pill"><span /> ACCOUNT CONNECTED</div>
-          <h1>Welcome, <span>{user.name}</span>!</h1>
-          <p>You are successfully logged in to Krikbuzz Live.</p>
-          <div className="dashboard-card">
-            <Activity size={25} />
-            <div><strong>{user.email}</strong><small>Account · {user.role}</small></div>
-          </div>
-          <button className="primary-button" onClick={logout}>Logout</button>
-        </section>
-      )}
+  <MatchDashboard user={user} />
+)}
 
       <footer className="footer">© 2026 krikbuzz.live · Made for cricket fans.</footer>
     </main>
