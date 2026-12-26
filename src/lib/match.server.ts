@@ -11,8 +11,146 @@ export class ApiError extends Error {
   }
 }
 
-// Create or reuse a database record for a real SportScore match.
-async function ensureSportScoreChatMatch(slug: string, title: string) {
+type SportScoreRecord = Record<string, unknown>;
+
+type SportScoreSnapshot = {
+  innings: number;
+  runs: number;
+  wickets: number;
+  legalBalls: number;
+};
+
+function asRecord(value: unknown): SportScoreRecord | null {
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    return value as SportScoreRecord;
+  }
+
+  return null;
+}
+
+function asNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+    return Math.floor(value);
+  }
+
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    return Number(value);
+  }
+
+  return null;
+}
+
+function parseCricketOvers(value: unknown): number | null {
+  if (typeof value !== 'string' && typeof value !== 'number') {
+    return null;
+  }
+
+  const text = String(value).trim();
+  const match = /^(\d+)(?:\.(\d))?$/.exec(text);
+
+  if (!match) return null;
+
+  const completedOvers = Number(match[1]);
+  const balls = Number(match[2] ?? 0);
+
+  if (balls > 5) return null;
+
+  return completedOvers * 6 + balls;
+}
+
+function extractSportScoreSnapshot(details: unknown): SportScoreSnapshot {
+  const root = asRecord(details);
+  const match = asRecord(root?.match);
+
+  if (!match) {
+    throw new ApiError(503, 'SportScore returned invalid match details.');
+  }
+
+  const statusText = String(match.status_text ?? '');
+
+  // Prefer the provider's explicit innings and batting-side information.
+  const statusMatch = /(\d+)(?:st|nd|rd|th)\s+innings\s*\((home|away)\)/i.exec(
+    statusText,
+  );
+
+  const scorecard = asRecord(match.scorecard);
+  const scorecardInnings = Array.isArray(scorecard?.innings)
+    ? scorecard.innings
+    : [];
+
+  const lastScorecardInnings = asRecord(
+    scorecardInnings[scorecardInnings.length - 1],
+  );
+
+  const innings =
+    (statusMatch ? Number(statusMatch[1]) : null) ??
+    asNumber(lastScorecardInnings?.inning);
+
+  if (!innings || innings < 1) {
+    throw new ApiError(
+      503,
+      'Unable to determine the current innings from SportScore.',
+    );
+  }
+
+  // Cricket innings alternate between the home and away teams.
+  const side =
+    statusMatch?.[2]?.toLowerCase() ??
+    (innings % 2 === 1 ? 'home' : 'away');
+
+  const sideIndex = Math.floor((innings - 1) / 2);
+
+  const teamInnings = Array.isArray(match[`${side}_innings`])
+    ? (match[`${side}_innings`] as unknown[])
+    : [];
+
+  const currentTeamInnings =
+    asRecord(teamInnings[sideIndex]) ??
+    asRecord(teamInnings[teamInnings.length - 1]);
+
+  const scorecardRuns = asNumber(lastScorecardInnings?.batting_runs);
+  const inningsRuns = asNumber(currentTeamInnings?.runs);
+
+  const scoreText = String(match[`${side}_score`] ?? '');
+  const scoreMatch = /^(\d+)(?:\/(\d+))?/.exec(scoreText);
+
+  const runs =
+    scorecardRuns ??
+    inningsRuns ??
+    (scoreMatch ? Number(scoreMatch[1]) : null);
+
+  const scorecardBalls = asNumber(lastScorecardInnings?.batting_balls);
+
+  const inningsBalls = parseCricketOvers(currentTeamInnings?.overs);
+
+  const legalBalls = scorecardBalls ?? inningsBalls;
+
+  const wickets =
+    asNumber(currentTeamInnings?.wickets) ??
+    (scoreMatch?.[2] ? Number(scoreMatch[2]) : 0);
+
+  if (runs === null || legalBalls === null) {
+    throw new ApiError(
+      503,
+      'SportScore has not provided enough score information to process predictions.',
+    );
+  }
+
+  return {
+    innings,
+    runs,
+    wickets,
+    legalBalls,
+  };
+}
+
+// Validate and create or update a database record for a real SportScore match.
+// Only server-derived SportScore state is allowed to update the live score.
+async function ensureSportScoreChatMatch(
+  slug: string,
+  title: string,
+  state?: SportScoreSnapshot,
+) {
   const safeSlug = z.string()
     .min(1)
     .max(150)
@@ -27,16 +165,76 @@ async function ensureSportScoreChatMatch(slug: string, title: string) {
 
   const id = `sportscore-${safeSlug}`;
 
+  const matchRecord = {
+    id,
+    title: safeTitle,
+    ...(state
+      ? {
+          innings: state.innings,
+          runs: state.runs,
+          wickets: state.wickets,
+          legal_balls: state.legalBalls,
+        }
+      : {}),
+  };
+
   const { error } = await supabaseAdmin
     .from('matches')
-    .upsert(
-      { id, title: safeTitle },
-      { onConflict: 'id' },
-    );
+    .upsert(matchRecord, { onConflict: 'id' });
 
   if (error) throw error;
 
   return id;
+}
+
+// Synchronize the real match snapshot and settle any completed predictions.
+async function syncSportScoreSnapshot(
+  slug: string,
+  title: string,
+  matchDetails: unknown,
+) {
+  const snapshot = extractSportScoreSnapshot(matchDetails);
+
+  const matchId = await ensureSportScoreChatMatch(
+    slug,
+    title,
+    snapshot,
+  );
+
+  const { data, error } = await supabaseAdmin.rpc(
+    'settle_match_predictions',
+    {
+      _match: matchId,
+      _innings: snapshot.innings,
+      _current_runs: snapshot.runs,
+      _current_legal_balls: snapshot.legalBalls,
+    },
+  );
+
+  if (error) {
+    console.error('Prediction settlement failed:', error);
+    throw new ApiError(503, 'Unable to settle match predictions.');
+  }
+
+  return {
+    matchId,
+    snapshot,
+    settledCount: data ?? 0,
+  };
+}
+
+function isMatchFinished(details: unknown) {
+  const match = asRecord(asRecord(details)?.match);
+  const status = String(match?.status ?? '').toLowerCase();
+
+  return [
+    'finished',
+    'completed',
+    'ended',
+    'abandoned',
+    'cancelled',
+    'canceled',
+  ].includes(status);
 }
 
 export async function readMatch(id = 'demo') {
@@ -116,13 +314,14 @@ export async function userClient(request: Request) {
 
   const { data, error } = await client.auth.getUser(token);
 
-  if (error || !data.user) throw new ApiError(401, 'Please sign in again');
+  if (error || !data.user) {
+    throw new ApiError(401, 'Please sign in again');
+  }
 
   return { client, user: data.user };
 }
 
 // Generate text directly through Google's Gemini API.
-// No Lovable AI Gateway or additional SDK is required.
 export async function aiText(instructions: string, input: string) {
   const apiKey = process.env['GEMINI_API_KEY'];
 
@@ -179,7 +378,6 @@ export async function aiText(instructions: string, input: string) {
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null);
 
-    // Log the provider error without exposing the API key.
     console.error('Gemini API error:', {
       status: response.status,
       message: errorBody?.error?.message ?? 'Unknown Gemini API error',
@@ -289,33 +487,62 @@ export async function api(request: Request) {
       return Response.json(matches);
     }
 
-    // SportScore: fetch the details of a selected match.
+    // SportScore: fetch details, synchronize the score and settle predictions.
     if (url.pathname === '/api/cricket/match' && request.method === 'GET') {
       const slug = url.searchParams.get('slug');
 
       if (!slug) throw new ApiError(400, 'Match slug is required');
 
-      const { getCricketMatchDetails } = await import('./sportscore.server');
-      const match = await getCricketMatchDetails(slug);
+      const safeSlug = z.string()
+        .min(1)
+        .max(150)
+        .regex(/^[a-zA-Z0-9-]+$/)
+        .parse(slug);
 
-      return Response.json(match);
+      const { getCricketMatchDetails } = await import('./sportscore.server');
+      const matchDetails = await getCricketMatchDetails(safeSlug);
+
+      const providerMatch = asRecord(asRecord(matchDetails)?.match);
+
+      const title = [
+        providerMatch?.home,
+        providerMatch?.away,
+      ].filter((value): value is string => typeof value === 'string').join(' vs ');
+
+      if (title) {
+        try {
+          const result = await syncSportScoreSnapshot(
+            safeSlug,
+            title,
+            matchDetails,
+          );
+
+          console.log('SportScore prediction settlement:', {
+            matchId: result.matchId,
+            innings: result.snapshot.innings,
+            legalBalls: result.snapshot.legalBalls,
+            settledCount: result.settledCount,
+          });
+        } catch (error) {
+          // Keep match details available even if the provider snapshot
+          // cannot currently be used for prediction settlement.
+          console.error('SportScore snapshot synchronization failed:', error);
+        }
+      }
+
+      return Response.json(matchDetails);
     }
 
     // Gemini: answer questions using the selected real SportScore match.
     if (url.pathname === '/api/cricket/ask' && request.method === 'POST') {
       const body = z.object({
-        slug: z.string()
-          .min(1)
-          .max(150)
-          .regex(/^[a-zA-Z0-9-]+$/),
+        slug: z.string().min(1).max(150).regex(/^[a-zA-Z0-9-]+$/),
         title: z.string().trim().min(1).max(150),
         question: z.string().trim().min(1).max(300),
       }).parse(await request.json());
 
-      // Only signed-in fans can use Ask the Match.
       await userClient(request);
 
-      // Fetch the actual selected match details from SportScore.
       const { getCricketMatchDetails } = await import('./sportscore.server');
       const matchDetails = await getCricketMatchDetails(body.slug);
 
@@ -329,7 +556,7 @@ export async function api(request: Request) {
           `The selected match is ${body.title}.`,
           'Do not use information from other matches.',
           'Never invent scores, player names, statistics, wickets, overs or events.',
-          'If the requested information is missing from the supplied data, clearly say that it is not available in the current live match feed.',
+          'If the requested information is missing from the supplied live match feed, clearly say so.',
           'Keep answers concise, clear and specific.',
         ].join(' '),
         JSON.stringify({
@@ -342,6 +569,120 @@ export async function api(request: Request) {
       );
 
       return Response.json({ answer });
+    }
+
+    // SportScore: submit a prediction using server-verified match state.
+    if (
+      url.pathname === '/api/cricket/predictions' &&
+      request.method === 'POST'
+    ) {
+      const body = z.object({
+        slug: z.string().trim().min(1).max(150)
+          .regex(/^[a-zA-Z0-9-]+$/),
+        title: z.string().trim().min(1).max(150),
+        // These older frontend fields are accepted for compatibility,
+        // but are deliberately not used to determine the live match state.
+        innings: z.coerce.number().int().positive().optional(),
+        legalBalls: z.coerce.number().int().min(0).max(3000).optional(),
+        over: z.coerce.number().int().min(0).max(499),
+        bucket: z.enum(['0-5', '6-10', '11+']),
+      }).parse(await request.json());
+
+      const { client, user } = await userClient(request);
+
+      const { getCricketMatchDetails } = await import('./sportscore.server');
+      const matchDetails = await getCricketMatchDetails(body.slug);
+
+      if (isMatchFinished(matchDetails)) {
+        throw new ApiError(409, 'Predictions are closed for this match.');
+      }
+
+      // Read the real score snapshot from SportScore.
+      const { matchId, snapshot } = await syncSportScoreSnapshot(
+        body.slug,
+        body.title,
+        matchDetails,
+      );
+
+      // The zero-based over index must match the SQL place_prediction function.
+      const expectedOver = Math.floor(snapshot.legalBalls / 6);
+
+      if (body.over !== expectedOver) {
+        throw new ApiError(
+          409,
+          'The live over has changed. Please refresh your prediction.',
+        );
+      }
+
+      // The authenticated user's JWT ensures auth.uid() works inside the RPC.
+      const { data, error } = await client.rpc('place_prediction', {
+        _match: matchId,
+        _innings: snapshot.innings,
+        _over: body.over,
+        _bucket: body.bucket,
+      });
+
+      if (error) {
+        console.error('Prediction RPC failed:', {
+          code: error.code,
+          message: error.message,
+          details: error.details,
+          hint: error.hint,
+        });
+
+        throw new ApiError(
+          error.code === '23505' ? 409 : 400,
+          error.message.toLowerCase().includes('duplicate')
+            ? 'You already predicted this over.'
+            : error.message,
+        );
+      }
+
+      return Response.json({
+        prediction: data,
+        matchId,
+        userId: user.id,
+        snapshot: {
+          innings: snapshot.innings,
+          runs: snapshot.runs,
+          legalBalls: snapshot.legalBalls,
+          over: expectedOver,
+        },
+      });
+    }
+
+    // SportScore: retrieve leaderboard for the selected real match.
+    if (
+      url.pathname === '/api/cricket/leaderboard' &&
+      request.method === 'GET'
+    ) {
+      const slug = z.string()
+        .min(1)
+        .max(150)
+        .regex(/^[a-zA-Z0-9-]+$/)
+        .parse(url.searchParams.get('slug'));
+
+      const title = z.string()
+        .trim()
+        .min(1)
+        .max(150)
+        .parse(url.searchParams.get('title'));
+
+      const matchId = await ensureSportScoreChatMatch(slug, title);
+
+      const { data, error } = await supabaseAdmin.rpc(
+        'match_leaderboard',
+        { _match: matchId },
+      );
+
+      if (error) {
+        throw new ApiError(503, 'Unable to load the match leaderboard.');
+      }
+
+      return Response.json({
+        matchId,
+        leaderboard: data ?? [],
+      });
     }
 
     // SportScore: retrieve fan chat for a selected real match.
@@ -378,8 +719,7 @@ export async function api(request: Request) {
         text: z.string().trim().min(1).max(300),
       }).parse(await request.json());
 
-      // Authenticate before creating a chat record or invoking moderation.
-      const { user } = await userClient(request);
+      const { client, user } = await userClient(request);
 
       const matchId = await ensureSportScoreChatMatch(
         body.slug,
@@ -501,8 +841,8 @@ export async function api(request: Request) {
 
     if (action === 'predictions') {
       const body = z.object({
-        innings: z.number().int().positive(),
-        over: z.number().int().min(0).max(19),
+        innings: z.coerce.number().int().positive(),
+        over: z.coerce.number().int().min(0).max(19),
         bucket: z.enum(['0-5', '6-10', '11+']),
       }).parse(await request.json());
 
@@ -514,9 +854,15 @@ export async function api(request: Request) {
       });
 
       if (error) {
+        console.error('Demo prediction RPC failed:', {
+          code: error.code,
+          message: error.message,
+          details: error.details,
+        });
+
         throw new ApiError(
           409,
-          error.message.includes('duplicate')
+          error.message.toLowerCase().includes('duplicate')
             ? 'You already picked this over.'
             : error.message,
         );
@@ -550,7 +896,7 @@ export async function api(request: Request) {
       return Response.json({ message: data });
     }
 
-    // Existing demo Ask the Match functionality is preserved.
+    // Existing demo Ask the Match functionality.
     if (action === 'ask') {
       const { question } = z.object({
         question: z.string().trim().min(1).max(300),
@@ -623,11 +969,25 @@ export async function api(request: Request) {
     throw new ApiError(404, 'Not found');
   } catch (error) {
     if (error instanceof ApiError) {
-      return Response.json({ error: error.message }, { status: error.status });
+      return Response.json(
+        { error: error.message },
+        { status: error.status },
+      );
     }
 
     if (error instanceof z.ZodError) {
-      return Response.json({ error: 'Please check your input' }, { status: 400 });
+      console.error('Request validation failed:', error.issues);
+
+      return Response.json(
+        {
+          error: 'Please check your input',
+          details: error.issues.map((issue) => ({
+            field: issue.path.join('.'),
+            message: issue.message,
+          })),
+        },
+        { status: 400 },
+      );
     }
 
     console.error('Match request failed', error);

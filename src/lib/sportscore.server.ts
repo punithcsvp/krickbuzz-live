@@ -36,5 +36,13 @@ export async function getCricketMatchDetails(slug: string) {
     throw new Error(`SportScore match details error: ${response.status}`);
   }
 
-  return response.json();
+  const result = await response.json();
+
+  // Temporary diagnostic log to inspect the real match data.
+  console.log(
+    'SPORTSCORE MATCH DETAILS:',
+    JSON.stringify(result, null, 2),
+  );
+
+  return result;
 }

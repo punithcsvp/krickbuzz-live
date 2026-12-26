@@ -35,6 +35,68 @@ const liveMatchesQuery = queryOptions({
   refetchInterval: 60000,
 });
 
+// Convert cricket overs notation (10.1) into legal balls (61).
+function parseCricketOvers(value: unknown): number | null {
+  if (value == null || value === '') return null;
+
+  const match = String(value).trim().match(/^(\d+)(?:\.(\d))?$/);
+
+  if (!match) return null;
+
+  const completedOvers = Number(match[1]);
+  const balls = Number(match[2] ?? 0);
+
+  if (balls > 5) return null;
+
+  return completedOvers * 6 + balls;
+}
+
+// Convert legal balls back into cricket overs notation.
+function formatCricketOvers(legalBalls: number): string {
+  return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+}
+
+// Normalize the status supplied by the selected match.
+function getMatchStatus(match: any): string {
+  if (!match) return 'Match status unavailable';
+
+  const status = match.status;
+
+  const value =
+    match.status_text ??
+    match.statusText ??
+    (typeof status === 'object' && status !== null
+      ? status.name ?? status.description ?? status.label
+      : status);
+
+  if (value == null || value === '') {
+    return 'Match status unavailable';
+  }
+
+  const normalized = String(value).trim().toLowerCase();
+
+  const statusLabels: Record<string, string> = {
+    live: 'LIVE',
+    inprogress: 'LIVE',
+    in_progress: 'LIVE',
+    finished: 'COMPLETED',
+    complete: 'COMPLETED',
+    completed: 'COMPLETED',
+    ended: 'COMPLETED',
+    upcoming: 'UPCOMING',
+    scheduled: 'UPCOMING',
+    notstarted: 'UPCOMING',
+    postponed: 'POSTPONED',
+    cancelled: 'CANCELLED',
+    canceled: 'CANCELLED',
+    abandoned: 'ABANDONED',
+    delayed: 'DELAYED',
+    suspended: 'SUSPENDED',
+  };
+
+  return statusLabels[normalized] ?? String(value);
+}
+
 // Format Gemini's Markdown response for readable display.
 function formatAiText(text: string) {
   const formatInline = (value: string) => {
@@ -116,6 +178,140 @@ function formatAiText(text: string) {
     });
 }
 
+// Normalize real provider incidents without creating artificial deliveries.
+function normalizeRealIncident(event: any, index: number) {
+  const overValue =
+    event?.over ??
+    event?.over_number ??
+    event?.over_no ??
+    event?.overNumber;
+
+  const ballValue =
+    event?.ball ??
+    event?.ball_number ??
+    event?.ball_no ??
+    event?.ballNumber;
+
+  const runsValue =
+    event?.runs ??
+    event?.total_runs ??
+    event?.run ??
+    event?.score;
+
+  const parsedRuns = Number(runsValue ?? 0);
+  const runs = Number.isFinite(parsedRuns) ? parsedRuns : 0;
+
+  const wicket = Boolean(
+    event?.wicket ??
+    event?.is_wicket ??
+    event?.isWicket ??
+    event?.dismissal,
+  );
+
+  const legal =
+    event?.legal ??
+    event?.is_legal ??
+    event?.isLegal ??
+    !(event?.wide || event?.no_ball || event?.is_wide || event?.is_no_ball);
+
+  const commentary =
+    event?.commentary ??
+    event?.description ??
+    event?.text ??
+    event?.detail ??
+    event?.event ??
+    '';
+
+  return {
+    id: String(event?.id ?? event?.event_id ?? index),
+    over: overValue ?? '—',
+    ball: ballValue ?? '',
+    runs,
+    wicket,
+    legal: Boolean(legal),
+    commentary: String(commentary),
+    batter:
+      event?.batter?.name ??
+      event?.batter ??
+      event?.batsman?.name ??
+      event?.batsman ??
+      '',
+    bowler:
+      event?.bowler?.name ??
+      event?.bowler ??
+      '',
+  };
+}
+
+// Normalize an over summary supplied by the cricket data provider.
+function normalizeOverData(overData: any, index: number) {
+  if (!overData || typeof overData !== 'object') return null;
+
+  const rawBalls =
+    overData.balls ??
+    overData.deliveries ??
+    overData.events ??
+    [];
+
+  const balls = Array.isArray(rawBalls)
+    ? rawBalls.map((ball: any, ballIndex: number) =>
+        normalizeRealIncident(ball, ballIndex),
+      )
+    : [];
+
+  const suppliedRuns =
+    overData.runs ??
+    overData.total_runs ??
+    overData.total ??
+    overData.score;
+
+  const parsedRuns = Number(suppliedRuns);
+
+  const runs =
+    suppliedRuns != null && Number.isFinite(parsedRuns)
+      ? parsedRuns
+      : balls.reduce((total: number, ball: any) => total + ball.runs, 0);
+
+  const over =
+    overData.over ??
+    overData.over_number ??
+    overData.over_no ??
+    overData.overNumber ??
+    overData.number ??
+    index + 1;
+
+  const suppliedWickets =
+    overData.wickets ??
+    overData.total_wickets;
+
+  const parsedWickets = Number(suppliedWickets);
+
+  const wickets =
+    suppliedWickets != null && Number.isFinite(parsedWickets)
+      ? parsedWickets
+      : balls.filter((ball: any) => ball.wicket).length;
+
+  const legalBalls = balls.filter((ball: any) => ball.legal).length;
+
+  const explicitlyCompleted =
+    overData.completed ??
+    overData.is_complete ??
+    overData.is_completed ??
+    overData.complete;
+
+  return {
+    over,
+    runs,
+    wickets,
+    balls,
+    legalBalls,
+    completed:
+      explicitlyCompleted === true ||
+      explicitlyCompleted === 1 ||
+      legalBalls >= 6,
+  };
+}
+
 export const Route = createFileRoute('/')({
   validateSearch: (search: Record<string, unknown>): { tab?: string } => ({
     ...(typeof search['tab'] === 'string' ? { tab: search['tab'] } : {}),
@@ -182,7 +378,6 @@ function MatchCentre() {
   const [notify, setNotify] = useState(false);
   const [selectedLiveMatch, setSelectedLiveMatch] = useState('');
 
-  // Selected innings in the real match scorecard.
   const [selectedInnings, setSelectedInnings] = useState<number | null>(null);
 
   const liveMatches = liveFeed?.matches ?? [];
@@ -191,7 +386,6 @@ function MatchCentre() {
     liveMatches.find((match: any) => match.url === selectedLiveMatch) ??
     liveMatches[0];
 
-  // Extract the match slug from SportScore's match URL.
   const selectedMatchSlug = selectedMatch?.url
     ?.split('/')
     .filter(Boolean)
@@ -201,7 +395,41 @@ function MatchCentre() {
     ? `${selectedMatch.home} vs ${selectedMatch.away}`
     : 'Live cricket match';
 
-  // Load fan chat for the currently selected real match.
+  // Use a unique database match ID for the selected SportScore match.
+  const realMatchId = selectedMatchSlug
+    ? `sportscore-${selectedMatchSlug}`
+    : null;
+
+  // Load the selected match's leaderboard.
+  const {
+    data: realLeaderboardData,
+    isLoading: leaderboardLoading,
+    error: leaderboardError,
+    refetch: refetchRealLeaderboard,
+  } = useQuery({
+    queryKey: ['cricket', 'leaderboard', selectedMatchSlug],
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        slug: selectedMatchSlug!,
+        title: selectedMatchTitle,
+      });
+
+      const response = await fetch(`/api/cricket/leaderboard?${params}`);
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error ?? 'Unable to load leaderboard');
+      }
+
+      return Array.isArray(result)
+        ? result
+        : result.leaderboard ?? result.data ?? [];
+    },
+    enabled: Boolean(selectedMatchSlug),
+    refetchInterval: 10000,
+  });
+
+  // Load fan chat for the selected real match.
   const {
     data: realChatMessages = [],
     refetch: refetchRealChat,
@@ -227,7 +455,7 @@ function MatchCentre() {
     refetchInterval: 15000,
   });
 
-  // Fetch detailed data whenever the selected real match changes.
+  // Fetch details for the selected real match.
   const {
     data: selectedMatchDetails,
     isLoading: matchDetailsLoading,
@@ -250,7 +478,6 @@ function MatchCentre() {
     refetchInterval: 30000,
   });
 
-  // Support the common response wrappers without assuming a single API shape.
   const realMatch =
     selectedMatchDetails?.match ??
     selectedMatchDetails?.data ??
@@ -280,23 +507,20 @@ function MatchCentre() {
     '';
 
   const realCity = realMatch?.city ?? '';
+
   const realCompetition =
     realMatch?.competition?.name ??
     realMatch?.competition ??
     selectedMatch?.competition ??
     'Cricket match';
 
-  const realStatus =
-    realMatch?.status_text ??
-    realMatch?.status ??
-    selectedMatch?.status_text ??
-    'Match status unavailable';
+  // Always use the selected match's status, not the demo match status.
+  const realStatus = getMatchStatus(realMatch ?? selectedMatch);
 
   const realInnings = Array.isArray(realMatch?.scorecard?.innings)
     ? realMatch.scorecard.innings
     : [];
 
-  // Choose the latest available innings by default.
   const activeInningsNumber = realInnings.length
     ? Number(
         realInnings[realInnings.length - 1]?.inning ??
@@ -313,10 +537,204 @@ function MatchCentre() {
         Number(innings.inning ?? index + 1) === displayedInningsNumber,
     ) ?? realInnings[0];
 
-  // Reset the selected innings when the selected real match changes.
   useEffect(() => {
     setSelectedInnings(null);
   }, [selectedMatchSlug]);
+
+  // Determine which team is currently batting.
+  const statusText = realStatus.toLowerCase();
+
+  const battingSide = statusText.includes('away')
+    ? 'away'
+    : statusText.includes('home')
+      ? 'home'
+      : null;
+
+  const homeInnings = realMatch?.cricket?.home;
+  const awayInnings = realMatch?.cricket?.away;
+
+  const liveInnings =
+    battingSide === 'home'
+      ? homeInnings
+      : battingSide === 'away'
+        ? awayInnings
+        : homeInnings?.overs != null
+          ? homeInnings
+          : awayInnings?.overs != null
+            ? awayInnings
+            : null;
+
+  // Use the live cricket score object, not potentially delayed scorecard totals.
+  const liveRuns = Number(liveInnings?.runs ?? 0);
+  const liveWickets = Number(liveInnings?.wickets ?? 0);
+  const liveOversText = liveInnings?.overs;
+  const liveLegalBalls = parseCricketOvers(liveOversText);
+
+  const liveRunRate =
+    liveLegalBalls != null && liveLegalBalls > 0
+      ? ((liveRuns / liveLegalBalls) * 6).toFixed(2)
+      : '—';
+
+  // Determine the innings limit only when the provider or match format supports it.
+  const formatText = [
+    realCompetition,
+    realMatch?.format,
+    realMatch?.match_type,
+    realMatch?.type,
+  ].filter(Boolean).join(' ').toLowerCase();
+
+  const oversLimit = Number(
+    realMatch?.overs_limit ??
+    realMatch?.max_overs ??
+    realMatch?.cricket?.overs_limit ??
+    (/\bt20\b/.test(formatText) ? 20 : 0)
+  );
+
+  const liveBallsRemaining =
+    liveLegalBalls != null && oversLimit > 0
+      ? Math.max(0, oversLimit * 6 - liveLegalBalls)
+      : null;
+
+  // Do not allow predictions after a match has ended or before it starts.
+  const matchUnavailableForPredictions =
+    /completed|finished|ended|abandoned|cancelled|canceled|upcoming|scheduled|not started|postponed/i.test(realStatus);
+
+  // The target over is calculated from the selected real match's legal balls.
+  // nextOver() returns a zero-based over number, matching the predictions table.
+  const realTargetOver =
+    selectedMatchSlug &&
+    liveLegalBalls !== null &&
+    !matchUnavailableForPredictions
+      ? nextOver(liveLegalBalls)
+      : null;
+
+  // Predictions always use the active innings, not the scorecard tab selection.
+  const realPredictionInnings = activeInningsNumber;
+
+  // Real delivery events are only shown when the provider supplies them.
+  const rawRealIncidents =
+    realMatch?.incidents ??
+    realMatch?.cricket?.incidents ??
+    realMatch?.events ??
+    realMatch?.ball_by_ball ??
+    realMatch?.balls ??
+    [];
+
+  const realBallEvents = Array.isArray(rawRealIncidents)
+    ? rawRealIncidents.map((event: any, index: number) =>
+        normalizeRealIncident(event, index),
+      )
+    : [];
+
+  /*
+   * PREVIOUS OVER DATA
+   *
+   * First, look for delivery events grouped by over.
+   * If individual deliveries are unavailable, use the provider's
+   * over-summary data when available.
+   */
+  const rawOverData =
+    realMatch?.overs ??
+    realMatch?.over_summary ??
+    realMatch?.over_scores ??
+    realMatch?.over_by_over ??
+    realMatch?.cricket?.overs ??
+    [];
+
+  const overDataArray = Array.isArray(rawOverData)
+    ? rawOverData
+    : rawOverData && typeof rawOverData === 'object'
+      ? Object.entries(rawOverData).map(([key, value]) => ({
+          ...(typeof value === 'object' && value !== null ? value : {}),
+          over:
+            (value as any)?.over ??
+            (value as any)?.over_number ??
+            key,
+        }))
+      : [];
+
+  const realOverData = overDataArray
+    .map((over: any, index: number) => normalizeOverData(over, index))
+    .filter((over: any) => over !== null);
+
+  // Group real delivery events by their over number.
+  const groupedOverMap = realBallEvents.reduce(
+    (groups: Record<string, any>, ball: any) => {
+      const overText = String(ball.over);
+
+      if (overText === '—') return groups;
+
+      const overNumber = Number(overText.split('.')[0]);
+
+      if (!Number.isFinite(overNumber)) return groups;
+
+      const key = String(overNumber);
+
+      if (!groups[key]) {
+        groups[key] = {
+          over: overNumber,
+          runs: 0,
+          wickets: 0,
+          balls: [],
+          legalBalls: 0,
+          completed: false,
+        };
+      }
+
+      groups[key].runs += ball.runs;
+      groups[key].wickets += ball.wicket ? 1 : 0;
+      groups[key].legalBalls += ball.legal ? 1 : 0;
+      groups[key].balls.push(ball);
+
+      return groups;
+    },
+    {},
+  );
+
+  const groupedOverData = Object.values(groupedOverMap);
+
+  // Prefer actual delivery information because it contains individual ball results.
+  const availableOverData =
+    groupedOverData.length > 0
+      ? groupedOverData
+      : realOverData;
+
+  // An over is considered complete when the provider confirms it,
+  // six legal balls have been recorded, or it is before the current over.
+  const completedOvers =
+    liveLegalBalls != null
+      ? Math.floor(liveLegalBalls / 6)
+      : null;
+
+  const completedOverData = availableOverData.filter((over: any) => {
+    if (over.completed || over.legalBalls >= 6) {
+      return true;
+    }
+
+    const overNumber = Number(over.over);
+
+    return (
+      completedOvers != null &&
+      Number.isFinite(overNumber) &&
+      overNumber > 0 &&
+      overNumber <= completedOvers
+    );
+  });
+
+  // Select the most recent completed over.
+  const previousOverData =
+    completedOverData.length > 0
+      ? [...completedOverData].sort(
+          (a: any, b: any) => Number(b.over) - Number(a.over),
+        )[0]
+      : null;
+
+  const realLastSix = realBallEvents.slice(-6);
+
+  const realCoverageAvailable =
+    Boolean(selectedMatch?.coverage_mlive) ||
+    realBallEvents.length > 0 ||
+    realOverData.length > 0;
 
   const m = data.match;
   const target = nextOver(m.legal_balls);
@@ -412,21 +830,60 @@ function MatchCentre() {
     }
   }, [realChatMessages.length]);
 
+  // Load the signed-in user's prediction for the selected real match.
   useEffect(() => {
-    if (!session) return;
+    setChosen(null);
+    setPick(null);
 
-    void supabase
-      .from('predictions')
-      .select('over_no,innings,bucket')
-      .eq('match_id', 'demo')
-      .eq('user_id', session.user.id)
-      .eq('innings', m.innings)
-      .eq('over_no', target)
-      .maybeSingle()
-      .then(({ data: p }) => {
-        setChosen(p ? { over: p.over_no, innings: p.innings, bucket: p.bucket } : null);
-      });
-  }, [session, m.innings, target]);
+    if (
+      !session ||
+      !realMatchId ||
+      realTargetOver === null
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadPrediction() {
+      const { data: prediction, error } = await supabase
+        .from('predictions')
+        .select('over_no,innings,bucket')
+        .eq('match_id', realMatchId!)
+        .eq('user_id', session!.user.id)
+        .eq('innings', realPredictionInnings)
+        .eq('over_no', realTargetOver!)
+        .maybeSingle();
+
+      if (cancelled) return;
+
+      if (error) {
+        setNotice('Unable to check your existing prediction.');
+        return;
+      }
+
+      setChosen(
+        prediction
+          ? {
+              over: prediction.over_no,
+              innings: prediction.innings,
+              bucket: prediction.bucket,
+            }
+          : null,
+      );
+    }
+
+    void loadPrediction();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    session,
+    realMatchId,
+    realTargetOver,
+    realPredictionInnings,
+  ]);
 
   useEffect(() => {
     setIsAdmin(false);
@@ -478,20 +935,54 @@ function MatchCentre() {
     return true;
   }
 
+  // Submit a prediction for the selected real match and its next over.
   async function submitPrediction() {
     if (!requireFan() || !pick) return;
+
+    if (!selectedMatchSlug || !realMatchId) {
+      setNotice('Please select a live match first.');
+      return;
+    }
+
+    if (realTargetOver === null) {
+      setNotice('Live over information is not available yet, or this match has ended.');
+      return;
+    }
 
     setBusy(true);
 
     try {
-      await request('predictions', {
-        innings: m.innings,
-        over: target,
+      const response = await fetch('/api/cricket/predictions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session!.access_token}`,
+        },
+        body: JSON.stringify({
+  slug: selectedMatchSlug,
+  title: selectedMatchTitle,
+  innings: realPredictionInnings,
+  legalBalls: liveLegalBalls,
+  over: realTargetOver,
+  bucket: pick,
+}),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error ?? 'Could not submit prediction');
+      }
+
+      setChosen({
+        over: realTargetOver,
+        innings: realPredictionInnings,
         bucket: pick,
       });
 
-      setChosen({ over: target, innings: m.innings, bucket: pick });
       setNotice('Your prediction is in. Good luck!');
+
+      await refetchRealLeaderboard();
     } catch (e) {
       setNotice(e instanceof Error ? e.message : 'Please try again');
     } finally {
@@ -499,7 +990,6 @@ function MatchCentre() {
     }
   }
 
-  // Send a message to the selected real SportScore match.
   async function sendChat(e: React.FormEvent) {
     e.preventDefault();
 
@@ -541,7 +1031,6 @@ function MatchCentre() {
     }
   }
 
-  // Ask AI about the currently selected real SportScore match.
   async function ask(q: string) {
     if (!requireFan() || !q.trim()) return;
 
@@ -571,18 +1060,12 @@ function MatchCentre() {
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          result.error ?? 'Unable to answer this question',
-        );
+        throw new Error(result.error ?? 'Unable to answer this question');
       }
 
       setAnswer(result.answer);
     } catch (e) {
-      setAnswer(
-        e instanceof Error
-          ? e.message
-          : 'AI is unavailable',
-      );
+      setAnswer(e instanceof Error ? e.message : 'AI is unavailable');
     } finally {
       setAsking(false);
     }
@@ -646,7 +1129,15 @@ function MatchCentre() {
     (_, i) => current.filter((b) => b.over_no === i).reduce((a, b) => a + b.runs, 0),
   );
 
-  const predicted = chosen?.over === target && chosen.innings === m.innings;
+  // Check the prediction against the selected real match's next over.
+  const predicted =
+    realTargetOver !== null &&
+    chosen?.over === realTargetOver &&
+    chosen.innings === realPredictionInnings;
+
+  const selectedLeaderboard = selectedMatch
+    ? realLeaderboardData ?? []
+    : data.leaderboard;
 
   return (
     <div className="app-shell">
@@ -697,7 +1188,7 @@ function MatchCentre() {
           <button
             className="side-link"
             onClick={() => {
-              setNotice('This is a simulated T20 match. Predict the next over: 10 points for a correct bucket, 3 for an adjacent bucket.');
+              setNotice('Predict the next over of the selected real match: 10 points for a correct bucket, 3 for an adjacent bucket.');
             }}
           >
             <CircleHelp size={17} /> How it works
@@ -711,9 +1202,21 @@ function MatchCentre() {
             Cricket <ChevronRight size={14} /> <span>Match centre</span>
           </div>
           <div className="top-actions">
-            <span className={`connection ${connected && !paused ? 'good' : ''}`}>
+            <span
+              className={`connection ${
+                selectedMatch && !matchDetailsError ? 'good' : ''
+              }`}
+            >
               <span />
-              {paused ? 'Feed paused' : connected ? 'Live connection' : 'Connecting…'}
+              {selectedMatch
+                ? matchDetailsLoading && !realMatch
+                  ? 'Loading match status…'
+                  : realStatus
+                : paused
+                  ? 'Demo feed paused'
+                  : connected
+                    ? 'Demo feed connected'
+                    : 'Connecting demo feed…'}
             </span>
             <button
               className="icon-button"
@@ -766,8 +1269,12 @@ function MatchCentre() {
               <p>Your front-row seat to the game you love.</p>
             </div>
             <div className="date-label">
-              T20 INTERNATIONAL
-              <small>India vs Australia</small>
+              {selectedMatch ? realCompetition : 'DEMO MATCH'}
+              <small>
+                {selectedMatch
+                  ? selectedMatchTitle
+                  : 'India vs Australia · Simulated'}
+              </small>
             </div>
           </div>
 
@@ -804,7 +1311,7 @@ function MatchCentre() {
                 >
                   <div className="real-match-competition">
                     {match.competition}
-                    <span>{match.status_text}</span>
+                    <span>{getMatchStatus(match)}</span>
                   </div>
 
                   <div className="real-match-teams">
@@ -823,14 +1330,14 @@ function MatchCentre() {
                         ? 'Live coverage available'
                         : 'Limited live coverage'}
                     </span>
-                    <span>{match.status.toUpperCase()}</span>
+                    <span>{getMatchStatus(match)}</span>
                   </div>
                 </button>
               ))}
             </div>
           </section>
 
-          {/* Detailed real match scoreboard */}
+          {/* Real match scoreboard */}
           {selectedMatch && (
             <section className="panel real-match-details">
               <div className="panel-heading">
@@ -867,10 +1374,8 @@ function MatchCentre() {
                         )}
                         <strong>{realHome}</strong>
                         <span>{realHomeScore}</span>
-                        {realMatch.cricket?.home?.overs != null && (
-                          <small>
-                            {realMatch.cricket.home.overs} overs
-                          </small>
+                        {homeInnings?.overs != null && (
+                          <small>{homeInnings.overs} overs</small>
                         )}
                       </div>
 
@@ -882,10 +1387,8 @@ function MatchCentre() {
                         )}
                         <strong>{realAway}</strong>
                         <span>{realAwayScore}</span>
-                        {realMatch.cricket?.away?.overs != null && (
-                          <small>
-                            {realMatch.cricket.away.overs} overs
-                          </small>
+                        {awayInnings?.overs != null && (
+                          <small>{awayInnings.overs} overs</small>
                         )}
                       </div>
                     </div>
@@ -902,6 +1405,85 @@ function MatchCentre() {
                     )}
                   </div>
 
+                  {/* Real live innings statistics */}
+                  <div className="real-live-stats">
+                    <div className="panel-heading">
+                      <h3>Live innings statistics</h3>
+                      <span className="muted">
+                        {battingSide
+                          ? `${battingSide === 'home' ? realHome : realAway} batting`
+                          : 'Current innings'}
+                      </span>
+                    </div>
+
+                    <div className="quick-stats">
+                      <div>
+                        <small>CURRENT SCORE</small>
+                        <strong>
+                          {liveInnings
+                            ? `${liveRuns}/${liveWickets}`
+                            : '—'}
+                        </strong>
+                      </div>
+
+                      <div>
+                        <small>CURRENT RUN RATE</small>
+                        <strong>
+                          {liveRunRate}
+                          <span> RPO</span>
+                        </strong>
+                      </div>
+
+                      <div>
+                        <small>OVERS</small>
+                        <strong>
+                          {liveOversText ?? '—'}
+                          <span>{oversLimit > 0 ? ` / ${oversLimit}` : ''}</span>
+                        </strong>
+                      </div>
+
+                      <div>
+                        <small>OVERS REMAINING</small>
+                        <strong>
+                          {liveBallsRemaining != null
+                            ? formatCricketOvers(liveBallsRemaining)
+                            : '—'}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="real-last-balls">
+                      <small>LAST 6 REAL DELIVERIES</small>
+                      {realLastSix.length > 0 ? (
+                        <div className="ball-chips">
+                          {realLastSix.map((ball: any) => (
+                            <span
+                              key={ball.id}
+                              className={`ball-chip ${
+                                ball.wicket
+                                  ? 'wicket'
+                                  : ball.runs >= 4
+                                    ? 'boundary'
+                                    : ''
+                              }`}
+                              title={ball.commentary || 'Provider delivery event'}
+                            >
+                              {ball.wicket
+                                ? 'W'
+                                : !ball.legal
+                                  ? 'EX'
+                                  : ball.runs}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="empty">
+                          Real delivery-by-delivery data is not available from the provider for this match.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
                   {realInnings.length > 0 && (
                     <div className="real-scorecard">
                       <div className="panel-heading">
@@ -911,7 +1493,6 @@ function MatchCentre() {
                         </span>
                       </div>
 
-                      {/* Sliding innings selector */}
                       <div
                         className={`real-innings-tabs ${
                           displayedInningsNumber ===
@@ -958,7 +1539,6 @@ function MatchCentre() {
                         })}
                       </div>
 
-                      {/* Only the selected innings is displayed */}
                       {displayedInnings && (() => {
                         const innings = displayedInnings;
 
@@ -1013,50 +1593,34 @@ function MatchCentre() {
                                       </tr>
                                     </thead>
                                     <tbody>
-                                      {batting.map(
-                                        (player: any, playerIndex: number) => (
-                                          <tr
-                                            key={`${
-                                              player.name ??
-                                              player.player ??
-                                              'batter'
-                                            }-${playerIndex}`}
-                                          >
-                                            <td>
-                                              <strong>
-                                                {player.name ??
-                                                  player.player ??
-                                                  player.batsman ??
-                                                  '—'}
-                                              </strong>
-                                              {player.dismissal && (
-                                                <small className="real-dismissal">
-                                                  {player.dismissal}
-                                                </small>
-                                              )}
-                                            </td>
-                                            <td>
-                                              {player.runs ?? player.score ?? 0}
-                                            </td>
-                                            <td>{player.balls ?? 0}</td>
-                                            <td>
-                                              {player.fours ??
-                                                player['4s'] ??
-                                                0}
-                                            </td>
-                                            <td>
-                                              {player.sixes ??
-                                                player['6s'] ??
-                                                0}
-                                            </td>
-                                            <td>
-                                              {player.strike_rate ??
-                                                player.sr ??
+                                      {batting.map((player: any, playerIndex: number) => (
+                                        <tr
+                                          key={`${
+                                            player.name ??
+                                            player.player ??
+                                            'batter'
+                                          }-${playerIndex}`}
+                                        >
+                                          <td>
+                                            <strong>
+                                              {player.name ??
+                                                player.player ??
+                                                player.batsman ??
                                                 '—'}
-                                            </td>
-                                          </tr>
-                                        )
-                                      )}
+                                            </strong>
+                                            {player.dismissal && (
+                                              <small className="real-dismissal">
+                                                {player.dismissal}
+                                              </small>
+                                            )}
+                                          </td>
+                                          <td>{player.runs ?? player.score ?? 0}</td>
+                                          <td>{player.balls ?? 0}</td>
+                                          <td>{player.fours ?? player['4s'] ?? 0}</td>
+                                          <td>{player.sixes ?? player['6s'] ?? 0}</td>
+                                          <td>{player.strike_rate ?? player.sr ?? '—'}</td>
+                                        </tr>
+                                      ))}
                                     </tbody>
                                   </table>
                                 </div>
@@ -1079,55 +1643,35 @@ function MatchCentre() {
                                       </tr>
                                     </thead>
                                     <tbody>
-                                      {bowling.map(
-                                        (player: any, playerIndex: number) => (
-                                          <tr
-                                            key={`${
-                                              player.name ??
-                                              player.player ??
-                                              'bowler'
-                                            }-${playerIndex}`}
-                                          >
-                                            <td>
-                                              {player.name ??
-                                                player.player ??
-                                                '—'}
-                                            </td>
-                                            <td>
-                                              {player.overs ?? player.o ?? '—'}
-                                            </td>
-                                            <td>
-                                              {player.maidens ?? player.m ?? 0}
-                                            </td>
-                                            <td>
-                                              {player.runs ?? player.r ?? 0}
-                                            </td>
-                                            <td>
-                                              {player.wickets ??
-                                                player.w ??
-                                                0}
-                                            </td>
-                                            <td>
-                                              {player.economy ??
-                                                player.eco ??
-                                                '—'}
-                                            </td>
-                                          </tr>
-                                        )
-                                      )}
+                                      {bowling.map((player: any, playerIndex: number) => (
+                                        <tr
+                                          key={`${
+                                            player.name ??
+                                            player.player ??
+                                            'bowler'
+                                          }-${playerIndex}`}
+                                        >
+                                          <td>
+                                            {player.name ?? player.player ?? '—'}
+                                          </td>
+                                          <td>{player.overs ?? player.o ?? '—'}</td>
+                                          <td>{player.maidens ?? player.m ?? 0}</td>
+                                          <td>{player.runs ?? player.r ?? 0}</td>
+                                          <td>{player.wickets ?? player.w ?? 0}</td>
+                                          <td>{player.economy ?? player.eco ?? '—'}</td>
+                                        </tr>
+                                      ))}
                                     </tbody>
                                   </table>
                                 </div>
                               </>
                             )}
 
-                            {batting.length === 0 &&
-                              bowling.length === 0 && (
-                                <p className="empty">
-                                  Detailed player scorecard is not available
-                                  for this innings.
-                                </p>
-                              )}
+                            {batting.length === 0 && bowling.length === 0 && (
+                              <p className="empty">
+                                Detailed player scorecard is not available for this innings.
+                              </p>
+                            )}
                           </div>
                         );
                       })()}
@@ -1211,34 +1755,79 @@ function MatchCentre() {
 
           <div className="dashboard-grid">
             <div className="match-column">
+              {/* Real-match statistics are separate from the demo match. */}
               <div className="quick-stats">
-                <div>
-                  <small>CURRENT RUN RATE</small>
-                  <strong>
-                    {runRate(m.runs, m.legal_balls)}
-                    <span> RPO</span>
-                  </strong>
-                </div>
-                <div>
-                  <small>LAST 6 BALLS</small>
-                  <div className="ball-chips">
-                    {recent.map((b) => (
-                      <span
-                        key={b.seq}
-                        className={`ball-chip ${b.wicket ? 'wicket' : b.runs >= 4 ? 'boundary' : ''}`}
-                      >
-                        {b.wicket ? 'W' : !b.legal ? 'wd' : b.runs}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <small>OVERS REMAINING</small>
-                  <strong>
-                    {overs(Math.max(0, 120 - m.legal_balls))}
-                    <span> / 20</span>
-                  </strong>
-                </div>
+                {selectedMatch ? (
+                  <>
+                    <div>
+                      <small>REAL MATCH RUN RATE</small>
+                      <strong>
+                        {liveRunRate}
+                        <span> RPO</span>
+                      </strong>
+                    </div>
+                    <div>
+                      <small>LAST 6 REAL BALLS</small>
+                      {realLastSix.length > 0 ? (
+                        <div className="ball-chips">
+                          {realLastSix.map((b: any) => (
+                            <span
+                              key={b.id}
+                              className={`ball-chip ${
+                                b.wicket ? 'wicket' : b.runs >= 4 ? 'boundary' : ''
+                              }`}
+                            >
+                              {b.wicket ? 'W' : !b.legal ? 'EX' : b.runs}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <strong className="stats-unavailable">Unavailable</strong>
+                      )}
+                    </div>
+                    <div>
+                      <small>REAL OVERS REMAINING</small>
+                      <strong>
+                        {liveBallsRemaining != null
+                          ? formatCricketOvers(liveBallsRemaining)
+                          : '—'}
+                        <span>
+                          {oversLimit > 0 ? ` / ${oversLimit}` : ''}
+                        </span>
+                      </strong>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <small>DEMO RUN RATE</small>
+                      <strong>
+                        {runRate(m.runs, m.legal_balls)}
+                        <span> RPO</span>
+                      </strong>
+                    </div>
+                    <div>
+                      <small>DEMO LAST 6 BALLS</small>
+                      <div className="ball-chips">
+                        {recent.map((b) => (
+                          <span
+                            key={b.seq}
+                            className={`ball-chip ${b.wicket ? 'wicket' : b.runs >= 4 ? 'boundary' : ''}`}
+                          >
+                            {b.wicket ? 'W' : !b.legal ? 'wd' : b.runs}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <small>DEMO OVERS REMAINING</small>
+                      <strong>
+                        {overs(Math.max(0, 120 - m.legal_balls))}
+                        <span> / 20</span>
+                      </strong>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="tabs" role="tablist" aria-label="Match information">
@@ -1265,62 +1854,202 @@ function MatchCentre() {
                 <section className="panel commentary">
                   <div className="panel-heading">
                     <h2>
-                      <Radio size={17} /> Ball-by-ball
+                      <Radio size={17} /> {selectedMatch ? 'Real Match Ball-by-ball' : 'Demo Ball-by-ball'}
                     </h2>
                     <span className="live-text">
-                      <span className="live-dot" /> {paused ? 'Paused' : 'Updating live'}
+                      <span className="live-dot" />
+                      {selectedMatch
+                        ? realBallEvents.length > 0
+                          ? 'Provider delivery feed'
+                          : 'Delivery feed unavailable'
+                        : paused
+                          ? 'Paused'
+                          : 'Updating demo'}
                     </span>
                   </div>
 
-                  <div className="feed" aria-label="Ball by ball commentary">
-                    {balls.length === 0 ? (
-                      <div className="empty">Waiting for the first delivery…</div>
-                    ) : (
-                      balls.slice(0, 12).map((b, i) => (
-                        <article className={`delivery ${i === 0 ? 'latest' : ''}`} key={b.seq}>
-                          <div className="delivery-ball">
-                            <span>
-                              {b.over_no}.{b.ball}
-                            </span>
-                            <div
-                              className={`ball-outcome ${b.wicket ? 'wicket' : b.runs >= 4 ? 'boundary' : ''}`}
-                            >
-                              {b.wicket ? 'W' : !b.legal ? 'WD' : b.runs}
+                  {selectedMatch ? (
+                    <div className="feed" aria-label="Real match ball by ball commentary">
+                      <section className="panel previous-over-panel">
+                        <div className="panel-heading">
+                          <h3>
+                            Previous Over
+                            {previousOverData
+                              ? ` · ${previousOverData.over}`
+                              : ''}
+                          </h3>
+
+                          {previousOverData && (
+                            <strong>
+                              {previousOverData.runs} Runs
+                              {previousOverData.wickets > 0 &&
+                                ` · ${previousOverData.wickets} Wicket(s)`}
+                            </strong>
+                          )}
+                        </div>
+
+                        {previousOverData ? (
+                          <>
+                            {previousOverData.balls.length > 0 ? (
+                              <>
+                                <small className="muted">
+                                  BALL-BY-BALL RESULTS
+                                </small>
+
+                                <div className="ball-chips">
+                                  {previousOverData.balls.map((ball: any, index: number) => (
+                                    <span
+                                      key={`${ball.id}-${index}`}
+                                      className={`ball-chip ${
+                                        ball.wicket
+                                          ? 'wicket'
+                                          : ball.runs >= 4
+                                            ? 'boundary'
+                                            : ''
+                                      }`}
+                                      title={ball.commentary || 'Provider delivery'}
+                                    >
+                                      {ball.wicket
+                                        ? 'W'
+                                        : !ball.legal
+                                          ? 'EX'
+                                          : ball.runs}
+                                    </span>
+                                  ))}
+                                </div>
+                              </>
+                            ) : (
+                              <p className="muted">
+                                Over total received. Individual delivery details have not been supplied yet.
+                              </p>
+                            )}
+
+                            <div className="previous-over-total">
+                              <span>Total runs</span>
+                              <strong>{previousOverData.runs}</strong>
+                              <span>Wickets</span>
+                              <strong>{previousOverData.wickets}</strong>
                             </div>
-                          </div>
-                          <div className="delivery-body">
-                            <div className="delivery-meta">
-                              <strong>
-                                {b.wicket
-                                  ? 'WICKET!'
-                                  : b.runs === 6
-                                    ? 'SIX!'
-                                    : b.runs === 4
-                                      ? 'FOUR!'
-                                      : b.runs === 0
-                                        ? 'Dot ball'
-                                        : !b.legal
-                                          ? 'Wide ball'
+                          </>
+                        ) : (
+                          <p className="empty">
+                            Waiting for previous-over data from SportScore.
+                            This section will update automatically when the provider supplies it.
+                          </p>
+                        )}
+                      </section>
+
+                      {realBallEvents.length === 0 ? (
+                        <div className="empty">
+                          <Activity size={28} />
+                          <h3>Real ball-by-ball feed unavailable</h3>
+                          <p>
+                            SportScore has not supplied delivery incidents for this match.
+                            The scoreboard and scorecard above use the real match data.
+                            We will show deliveries here when the provider makes them available.
+                          </p>
+                        </div>
+                      ) : (
+                        [...realBallEvents].reverse().slice(0, 20).map((b: any, i: number) => (
+                          <article
+                            className={`delivery ${i === 0 ? 'latest' : ''}`}
+                            key={b.id}
+                          >
+                            <div className="delivery-ball">
+                              <span>
+                                {b.over}.{b.ball}
+                              </span>
+                              <div
+                                className={`ball-outcome ${
+                                  b.wicket ? 'wicket' : b.runs >= 4 ? 'boundary' : ''
+                                }`}
+                              >
+                                {b.wicket ? 'W' : !b.legal ? 'EX' : b.runs}
+                              </div>
+                            </div>
+                            <div className="delivery-body">
+                              <div className="delivery-meta">
+                                <strong>
+                                  {b.wicket
+                                    ? 'WICKET!'
+                                    : b.runs === 6
+                                      ? 'SIX!'
+                                      : b.runs === 4
+                                        ? 'FOUR!'
+                                        : b.runs === 0
+                                          ? 'Dot ball'
                                           : `${b.runs} run${b.runs === 1 ? '' : 's'}`}
-                              </strong>
-                              {i === 0 && <span className="new-badge">JUST IN</span>}
-                              <small>#{b.seq}</small>
+                                </strong>
+                                {i === 0 && <span className="new-badge">LATEST</span>}
+                              </div>
+                              <p>
+                                {b.commentary || 'Delivery information received from the provider.'}
+                              </p>
+                              {(b.bowler || b.batter) && (
+                                <span className="bowler-line">
+                                  {b.bowler} {b.bowler && b.batter ? 'to' : ''} {b.batter}
+                                </span>
+                              )}
                             </div>
-                            <p>{b.ai_commentary ?? b.commentary}</p>
-                            <span className="bowler-line">
-                              {b.bowler} to {b.batter}
-                            </span>
-                          </div>
-                        </article>
-                      ))
-                    )}
-                  </div>
+                          </article>
+                        ))
+                      )}
+                    </div>
+                  ) : (
+                    <div className="feed" aria-label="Demo ball by ball commentary">
+                      {balls.length === 0 ? (
+                        <div className="empty">Waiting for the first delivery…</div>
+                      ) : (
+                        balls.slice(0, 12).map((b, i) => (
+                          <article className={`delivery ${i === 0 ? 'latest' : ''}`} key={b.seq}>
+                            <div className="delivery-ball">
+                              <span>
+                                {b.over_no}.{b.ball}
+                              </span>
+                              <div
+                                className={`ball-outcome ${b.wicket ? 'wicket' : b.runs >= 4 ? 'boundary' : ''}`}
+                              >
+                                {b.wicket ? 'W' : !b.legal ? 'WD' : b.runs}
+                              </div>
+                            </div>
+                            <div className="delivery-body">
+                              <div className="delivery-meta">
+                                <strong>
+                                  {b.wicket
+                                    ? 'WICKET!'
+                                    : b.runs === 6
+                                      ? 'SIX!'
+                                      : b.runs === 4
+                                        ? 'FOUR!'
+                                        : b.runs === 0
+                                          ? 'Dot ball'
+                                          : !b.legal
+                                            ? 'Wide ball'
+                                            : `${b.runs} run${b.runs === 1 ? '' : 's'}`}
+                                </strong>
+                                {i === 0 && <span className="new-badge">JUST IN</span>}
+                                <small>#{b.seq}</small>
+                              </div>
+                              <p>{b.ai_commentary ?? b.commentary}</p>
+                              <span className="bowler-line">
+                                {b.bowler} to {b.batter}
+                              </span>
+                            </div>
+                          </article>
+                        ))
+                      )}
+                    </div>
+                  )}
 
                   <div className="feed-footer">
                     <ShieldCheck size={13} />
-                    {data.balls.some((b) => b.ai_commentary)
-                      ? 'AI commentary grounded in delivery data'
-                      : 'Verified delivery commentary · Demo simulation'}
+                    {selectedMatch
+                      ? realBallEvents.length > 0
+                        ? 'Delivery events supplied by the real match provider'
+                        : 'Real delivery coverage is not currently supplied by the provider'
+                      : data.balls.some((b) => b.ai_commentary)
+                        ? 'AI commentary grounded in demo delivery data'
+                        : 'Verified delivery commentary · Demo simulation'}
                     <span>Never miss a ball.</span>
                   </div>
                 </section>
@@ -1329,8 +2058,8 @@ function MatchCentre() {
               {tab === 'scorecard' && (
                 <section className="panel scorecard-panel">
                   <div className="panel-heading">
-                    <h2>India · Innings {m.innings}</h2>
-                    <span className="muted">Current innings</span>
+                    <h2>Demo Match · Innings {m.innings}</h2>
+                    <span className="muted">Simulated innings</span>
                   </div>
                   <table>
                     <thead>
@@ -1362,8 +2091,8 @@ function MatchCentre() {
               {tab === 'stats' && (
                 <section className="panel">
                   <div className="panel-heading">
-                    <h2>Runs by over</h2>
-                    <span className="muted">Current innings</span>
+                    <h2>Demo runs by over</h2>
+                    <span className="muted">Simulated innings</span>
                   </div>
                   <div className="over-chart">
                     {overRuns.map((r, i) => (
@@ -1397,19 +2126,43 @@ function MatchCentre() {
                     <h2>
                       <Trophy size={17} /> The sharpest cricket minds
                     </h2>
-                    <span className="muted">Live points</span>
+                    <span className="muted">
+                      {selectedMatch ? 'Selected match points' : 'Demo points'}
+                    </span>
                   </div>
-                  {data.leaderboard.length ? (
-                    data.leaderboard.map((f, i) => (
+
+                  {selectedMatch && leaderboardLoading ? (
+                    <div className="empty">
+                      <Activity size={25} />
+                      <p>Loading leaderboard for {selectedMatchTitle}…</p>
+                    </div>
+                  ) : leaderboardError && selectedMatch ? (
+                    <div className="empty">
+                      <Trophy size={28} />
+                      <h3>Unable to load this match leaderboard</h3>
+                      <p>
+                        {leaderboardError instanceof Error
+                          ? leaderboardError.message
+                          : 'Please try again.'}
+                      </p>
+                      <button
+                        className="primary-button"
+                        onClick={() => void refetchRealLeaderboard()}
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  ) : selectedLeaderboard.length ? (
+                    selectedLeaderboard.map((f: any, i: number) => (
                       <div className="leaderboard-row" key={`${f.name}-${i}`}>
                         <span className="rank">{i + 1}</span>
-                        <div className="avatar">{f.name.slice(0, 1)}</div>
+                        <div className="avatar">{String(f.name ?? 'F').slice(0, 1)}</div>
                         <div>
-                          <strong>{f.name}</strong>
-                          <small>{f.picks} predictions</small>
+                          <strong>{f.name ?? 'Fan'}</strong>
+                          <small>{f.picks ?? 0} predictions</small>
                         </div>
                         <b>
-                          {f.points}
+                          {f.points ?? 0}
                           <small>pts</small>
                         </b>
                       </div>
@@ -1418,7 +2171,11 @@ function MatchCentre() {
                     <div className="empty">
                       <Trophy size={32} />
                       <h3>The leaderboard is wide open</h3>
-                      <p>Make a prediction to get in the game.</p>
+                      <p>
+                        {selectedMatch
+                          ? 'Make a prediction for this match to get in the game.'
+                          : 'Make a prediction to get in the game.'}
+                      </p>
                       <button
                         className="primary-button"
                         onClick={() => document.getElementById('predictions')?.scrollIntoView({ behavior: 'smooth' })}
@@ -1514,20 +2271,43 @@ function MatchCentre() {
                   <span className="points-pill">+10 PTS</span>
                 </div>
                 <p className="panel-description">Your cricket instinct. Your moment.</p>
+
                 <div className="prediction-round">
-                  <span>OVER {target + 1}</span>
+                  <span>
+                    {selectedMatch
+                      ? realTargetOver !== null
+                        ? `REAL MATCH · OVER ${realTargetOver + 1}`
+                        : 'LIVE OVER UNAVAILABLE'
+                      : 'SELECT A LIVE MATCH'}
+                  </span>
                   <span>
                     <LockKeyhole size={12} /> Locks at first ball
                   </span>
                 </div>
+
                 <h3>How many runs in the next over?</h3>
+
+                {selectedMatch && realTargetOver === null && (
+                  <p className="empty">
+                    {matchUnavailableForPredictions
+                      ? 'Predictions are closed because this match is not currently in progress.'
+                      : 'Waiting for the selected match’s live over information from SportScore.'}
+                  </p>
+                )}
+
+                {!selectedMatch && (
+                  <p className="empty">
+                    Select an available live match above to make a prediction.
+                  </p>
+                )}
+
                 <div className="bucket-options">
                   {buckets.map((b, i) => (
                     <button
                       className={(predicted ? chosen.bucket === b : pick === b) ? 'picked' : ''}
                       key={b}
                       onClick={() => setPick(b)}
-                      disabled={predicted}
+                      disabled={!selectedMatch || realTargetOver === null || predicted || busy}
                     >
                       <span>{b}</span>
                       <small>{['Steady', 'Building', 'Big over'][i]}</small>
@@ -1535,10 +2315,17 @@ function MatchCentre() {
                     </button>
                   ))}
                 </div>
+
                 <button
                   className="primary-button predict-submit"
                   onClick={() => void submitPrediction()}
-                  disabled={busy || predicted || (!pick && !!session)}
+                  disabled={
+                    busy ||
+                    predicted ||
+                    !selectedMatch ||
+                    realTargetOver === null ||
+                    (!pick && !!session)
+                  }
                 >
                   {predicted ? (
                     <>
@@ -1661,9 +2448,9 @@ function MatchCentre() {
               <div className="demo-disclaimer">
                 <Radio size={14} />
                 <p>
-                  This is an always-live demo.
+                  Real match scores from SportScore.
                   <br />
-                  Real excitement. Simulated deliveries.
+                  Predictions and leaderboard are linked to the selected real match.
                 </p>
               </div>
             </div>

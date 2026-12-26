@@ -1,3 +1,4 @@
+
 export type Json =
   | string
   | number
@@ -7,8 +8,6 @@ export type Json =
   | Json[]
 
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
     PostgrestVersion: "17.2"
   }
@@ -205,34 +204,46 @@ export type Database = {
       }
       predictions: {
         Row: {
+          baseline_legal_balls: number
+          baseline_runs: number
           bucket: string
           created_at: string
+          estimated_runs: number | null
           id: string
           innings: number
           match_id: string
           over_no: number
           points: number | null
+          settled_at: string | null
           user_id: string
         }
         ComputedFields: never
         Insert: {
+          baseline_legal_balls?: number
+          baseline_runs?: number
           bucket: string
           created_at?: string
+          estimated_runs?: number | null
           id?: string
           innings: number
           match_id: string
           over_no: number
           points?: number | null
+          settled_at?: string | null
           user_id: string
         }
         Update: {
+          baseline_legal_balls?: number
+          baseline_runs?: number
           bucket?: string
           created_at?: string
+          estimated_runs?: number | null
           id?: string
           innings?: number
           match_id?: string
           over_no?: number
           points?: number | null
+          settled_at?: string | null
           user_id?: string
         }
         Relationships: [
@@ -289,7 +300,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      claim_commentary: { Args: Record<PropertyKey, never>; Returns: Json }
+      claim_commentary: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       finish_commentary: {
         Args: {
           _error?: string
@@ -333,13 +347,17 @@ export type Database = {
           _over: number
         }
         Returns: {
+          baseline_legal_balls: number
+          baseline_runs: number
           bucket: string
           created_at: string
+          estimated_runs: number | null
           id: string
           innings: number
           match_id: string
           over_no: number
           points: number | null
+          settled_at: string | null
           user_id: string
         }
         SetofOptions: {
@@ -365,7 +383,19 @@ export type Database = {
           isSetofReturn: false
         }
       }
-      simulate_ball: { Args: { _match?: string }; Returns: Json }
+      settle_match_predictions: {
+        Args: {
+          _current_legal_balls: number
+          _current_runs: number
+          _innings: number
+          _match: string
+        }
+        Returns: number
+      }
+      simulate_ball: {
+        Args: { _match?: string }
+        Returns: Json
+      }
     }
     Enums: {
       app_role: "fan" | "admin"
@@ -378,7 +408,7 @@ export type Database = {
 
 type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
 
-type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof DatabaseWithoutInternals, "public">]
 
 export type Tables<
   DefaultSchemaTableNameOrOptions extends
@@ -475,28 +505,19 @@ export type Enums<
   : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
     ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
     : never
-
 export type CompositeTypes<
-  PublicCompositeTypeNameOrOptions extends
+  DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["CompositeTypes"]
     : never) = never,
-> = PublicCompositeTypeNameOrOptions extends {
+> = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
-  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
-  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
-    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][DefaultSchemaTableNameOrOptions]
     : never
-
-export const Constants = {
-  public: {
-    Enums: {
-      app_role: ["fan", "admin"],
-    },
-  },
-} as const
