@@ -1,4 +1,3 @@
-
 import { createFileRoute } from '@tanstack/react-router';
 import { queryOptions, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -115,6 +114,36 @@ function MatchCentre() {
     ?.split('/')
     .filter(Boolean)
     .pop();
+
+  const selectedMatchTitle = selectedMatch
+    ? `${selectedMatch.home} vs ${selectedMatch.away}`
+    : 'Live cricket match';
+
+  // Load fan chat for the currently selected real match.
+  const {
+    data: realChatMessages = [],
+    refetch: refetchRealChat,
+    isLoading: chatLoading,
+  } = useQuery({
+    queryKey: ['cricket', 'chat', selectedMatchSlug],
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        slug: selectedMatchSlug!,
+        title: selectedMatchTitle,
+      });
+
+      const response = await fetch(`/api/cricket/chat?${params}`);
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error ?? 'Unable to load fan chat');
+      }
+
+      return result.chat ?? [];
+    },
+    enabled: Boolean(selectedMatchSlug),
+    refetchInterval: 15000,
+  });
 
   // Fetch detailed data whenever the selected real match changes.
   const {
@@ -299,7 +328,7 @@ function MatchCentre() {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [data.chat.length]);
+  }, [realChatMessages.length]);
 
   useEffect(() => {
     if (!session) return;
@@ -388,17 +417,41 @@ function MatchCentre() {
     }
   }
 
+  // Send a message to the selected real SportScore match.
   async function sendChat(e: React.FormEvent) {
     e.preventDefault();
 
     if (!requireFan() || !chat.trim()) return;
 
+    if (!selectedMatchSlug) {
+      setNotice('Select a live match before sending a message.');
+      return;
+    }
+
     setChatBusy(true);
 
     try {
-      await request('chat', { text: chat });
+      const response = await fetch('/api/cricket/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session!.access_token}`,
+        },
+        body: JSON.stringify({
+          slug: selectedMatchSlug,
+          title: selectedMatchTitle,
+          text: chat.trim(),
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error ?? 'Could not send message');
+      }
+
       setChat('');
-      await refetch();
+      await refetchRealChat();
     } catch (e) {
       setNotice(e instanceof Error ? e.message : 'Could not send message');
     } finally {
@@ -1377,7 +1430,18 @@ function MatchCentre() {
                   <Users size={13} /> One match. A million emotions.
                 </div>
                 <div className="chat-messages" ref={scrollRef} aria-label="Fan messages">
-                  {!data.chat.length ? (
+                  {!selectedMatchSlug ? (
+                    <div className="chat-empty">
+                      <MessageCircle size={28} />
+                      <strong>Select a live match.</strong>
+                      <p>Choose a match above to join its fan conversation.</p>
+                    </div>
+                  ) : chatLoading && realChatMessages.length === 0 ? (
+                    <div className="chat-empty">
+                      <Activity size={24} />
+                      <strong>Loading fan chat…</strong>
+                    </div>
+                  ) : !realChatMessages.length ? (
                     <div className="chat-empty">
                       <MessageCircle size={28} />
                       <strong>The stands are open.</strong>
@@ -1387,12 +1451,14 @@ function MatchCentre() {
                       </div>
                     </div>
                   ) : (
-                    data.chat.map((c) => (
+                    realChatMessages.map((c: any) => (
                       <div className="chat-message" key={c.id}>
-                        <span className="avatar">{c.profiles?.name?.slice(0, 1) ?? 'F'}</span>
+                        <span className="avatar">
+                          {c.profiles?.name?.slice(0, 1) ?? c.name?.slice(0, 1) ?? 'F'}
+                        </span>
                         <div>
                           <div className="chat-name">
-                            <strong>{c.profiles?.name ?? 'Fan'}</strong>
+                            <strong>{c.profiles?.name ?? c.name ?? 'Fan'}</strong>
                             <small>
                               {new Date(c.created_at).toLocaleTimeString('en-IN', {
                                 hour: '2-digit',
@@ -1411,14 +1477,21 @@ function MatchCentre() {
                   <form onSubmit={sendChat}>
                     <input
                       aria-label="Chat message"
-                      placeholder={session ? 'Say it from the stands…' : 'Sign in to join the conversation'}
+                      placeholder={
+                        !selectedMatchSlug
+                          ? 'Select a live match first'
+                          : session
+                            ? 'Say it from the stands…'
+                            : 'Sign in to join the conversation'
+                      }
                       value={chat}
                       onChange={(e) => setChat(e.target.value)}
                       maxLength={300}
+                      disabled={!selectedMatchSlug}
                     />
                     <button
                       aria-label="Send chat message"
-                      disabled={chatBusy}
+                      disabled={chatBusy || !selectedMatchSlug || !chat.trim()}
                       onClick={() => {
                         if (!session) requireFan();
                       }}
