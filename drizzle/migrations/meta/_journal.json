@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798118969819,
+      "tag": "0000_krikbuzz_match_centre",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798119014630,
+      "tag": "0001_enable_demo_scheduler",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798215596780,
+      "tag": "0002_bounded_commentary_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798260388557,
+      "tag": "0003_restrict_raw_fan_data_reads",
+      "breakpoints": true
+    }
+  ]
+}

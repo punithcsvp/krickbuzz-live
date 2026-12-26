@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {WebSocket} from 'ws';
+const origin=process.env.CONTRACT_ORIGIN||'http://localhost:9090';
+const health=await fetch(`${origin}/api/health`).then(r=>r.json());assert.equal(health.status,'ok');
+const snapshot=await fetch(`${origin}/api/matches/demo`).then(r=>r.json());const since=snapshot.match.seq;
+const unauth=await fetch(`${origin}/api/matches/demo/simulate`,{method:'POST'});assert.equal(unauth.status,401);
+const sockets=[];const messages=[];
+await Promise.all(Array.from({length:50},(_,i)=>new Promise((resolve,reject)=>{const ws=new WebSocket(`${origin.replace(/^http/,'ws')}/ws?matchId=demo&since=${since}`);sockets.push(ws);messages[i]=[];ws.on('error',reject);ws.on('message',data=>{const b=JSON.parse(data);assert.equal(b.type,'ball');if(messages[i].length)assert.ok(b.seq>messages[i].at(-1).seq);messages[i].push({...b,received:Date.now()});if(messages[i].length>=2)resolve();});})));
+const seq=messages[0][0].seq;
+const times=messages.map(a=>a.find(b=>b.seq===seq)?.received);assert.ok(times.every(Boolean));assert.ok(Math.max(...times)-Math.min(...times)<1000,'Fan-out spread exceeds 1 second');
+for(const ws of sockets)ws.close();
+const replay=await fetch(`${origin}/api/matches/demo/balls?since=${since}`).then(r=>r.json());assert.ok(replay.balls.length>=2);for(let i=1;i<replay.balls.length;i++)assert.equal(replay.balls[i].seq,replay.balls[i-1].seq+1);
+await new Promise((resolve,reject)=>{const ws=new WebSocket(`${origin.replace(/^http/,'ws')}/ws?matchId=demo&since=${since}`);let index=0;ws.on('error',reject);ws.on('message',data=>{const b=JSON.parse(data);assert.equal(b.seq,replay.balls[index].seq);index++;if(index===replay.balls.length){ws.close();resolve();}});});
+console.log('PASS health, unauthenticated admin rejection, 50-client ordered fan-out (<1s arrival spread), HTTP replay and WebSocket reconnect replay');
