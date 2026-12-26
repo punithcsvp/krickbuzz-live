@@ -1,3 +1,4 @@
+
 import { createFileRoute } from '@tanstack/react-router';
 import { queryOptions, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -33,6 +34,87 @@ const liveMatchesQuery = queryOptions({
   staleTime: 30000,
   refetchInterval: 60000,
 });
+
+// Format Gemini's Markdown response for readable display.
+function formatAiText(text: string) {
+  const formatInline = (value: string) => {
+    const parts = value.split(/(\*\*.*?\*\*)/g);
+
+    return parts.map((part, index) => {
+      if (part.startsWith('**') && part.endsWith('**')) {
+        return (
+          <strong key={index}>
+            {part.slice(2, -2)}
+          </strong>
+        );
+      }
+
+      return part;
+    });
+  };
+
+  return text
+    .replace(/^```(?:markdown|md)?\s*/i, '')
+    .replace(/\s*```$/, '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line, index) => {
+      if (/^###\s/.test(line)) {
+        return (
+          <h4 key={index}>
+            {formatInline(line.replace(/^###\s/, ''))}
+          </h4>
+        );
+      }
+
+      if (/^##\s/.test(line)) {
+        return (
+          <h3 key={index}>
+            {formatInline(line.replace(/^##\s/, ''))}
+          </h3>
+        );
+      }
+
+      if (/^#\s/.test(line)) {
+        return (
+          <h3 key={index}>
+            {formatInline(line.replace(/^#\s/, ''))}
+          </h3>
+        );
+      }
+
+      if (/^[-*]\s/.test(line)) {
+        return (
+          <div className="ai-answer-bullet" key={index}>
+            <span className="ai-bullet-dot" />
+            <p>
+              {formatInline(line.replace(/^[-*]\s/, ''))}
+            </p>
+          </div>
+        );
+      }
+
+      if (/^\d+\.\s/.test(line)) {
+        return (
+          <div className="ai-answer-bullet" key={index}>
+            <span className="ai-bullet-number">
+              {line.match(/^\d+/)?.[0]}
+            </span>
+            <p>
+              {formatInline(line.replace(/^\d+\.\s/, ''))}
+            </p>
+          </div>
+        );
+      }
+
+      return (
+        <p key={index}>
+          {formatInline(line)}
+        </p>
+      );
+    });
+}
 
 export const Route = createFileRoute('/')({
   validateSearch: (search: Record<string, unknown>): { tab?: string } => ({
@@ -459,18 +541,48 @@ function MatchCentre() {
     }
   }
 
+  // Ask AI about the currently selected real SportScore match.
   async function ask(q: string) {
     if (!requireFan() || !q.trim()) return;
+
+    if (!selectedMatchSlug) {
+      setAnswer('Please select a live match first.');
+      return;
+    }
 
     setQuestion(q);
     setAsking(true);
     setAnswer('');
 
     try {
-      const result = await request('ask', { question: q });
+      const response = await fetch('/api/cricket/ask', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session!.access_token}`,
+        },
+        body: JSON.stringify({
+          slug: selectedMatchSlug,
+          title: selectedMatchTitle,
+          question: q.trim(),
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error ?? 'Unable to answer this question',
+        );
+      }
+
       setAnswer(result.answer);
     } catch (e) {
-      setAnswer(e instanceof Error ? e.message : 'AI is unavailable');
+      setAnswer(
+        e instanceof Error
+          ? e.message
+          : 'AI is unavailable',
+      );
     } finally {
       setAsking(false);
     }
@@ -1325,7 +1437,11 @@ function MatchCentre() {
                   </h2>
                   <ShieldCheck size={16} />
                 </div>
-                <p className="panel-description">Curious about the game? Get answers, not guesses.</p>
+
+                <p className="panel-description">
+                  Curious about the game? Get answers, not guesses.
+                </p>
+
                 <div className="suggestions">
                   {['Who is the top scorer?', 'How many sixes?', 'What is the run rate?'].map((q) => (
                     <button key={q} onClick={() => void ask(q)} disabled={asking}>
@@ -1333,6 +1449,7 @@ function MatchCentre() {
                     </button>
                   ))}
                 </div>
+
                 <form
                   className="ask-form"
                   onSubmit={(e) => {
@@ -1352,11 +1469,36 @@ function MatchCentre() {
                     {asking ? <Activity size={18} /> : <ArrowUpRight size={18} />}
                   </button>
                 </form>
+
                 {(answer || asking) && (
-                  <div className="ai-answer" role="status">
-                    {asking ? 'Reading the match data…' : answer}
+                  <div
+                    className={`ai-answer ${asking ? 'ai-answer-loading' : ''}`}
+                    role="status"
+                    aria-live="polite"
+                    aria-busy={asking}
+                  >
+                    {asking ? (
+                      <div className="ai-loading-content">
+                        <span className="ai-loading-spinner" />
+                        <div>
+                          <strong>Analysing the match</strong>
+                          <p>Checking the latest available match data…</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="ai-answer-content">
+                        <div className="ai-answer-label">
+                          <Sparkles size={15} />
+                          MATCH INSIGHTS
+                        </div>
+                        <div className="ai-answer-formatted">
+                          {formatAiText(answer)}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
+
                 <div className="ai-footnote">
                   <ShieldCheck size={12} /> Grounded in this match. Nothing made up.
                 </div>

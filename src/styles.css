@@ -2869,3 +2869,150 @@ td:first-child {
   outline: 2px solid var(--primary);
   outline-offset: -2px;
 }
+
+
+/* =========================================
+   ASK THE MATCH - FORMATTED AI ANSWERS
+========================================= */
+
+.ai-answer {
+  margin-top: 18px;
+  padding: 20px;
+  border: 1px solid rgba(120, 160, 140, 0.2);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.025);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.ai-answer-content {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.ai-answer-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  color: #8dd9ae;
+}
+
+.ai-answer-formatted {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.ai-answer-formatted h3 {
+  margin: 5px 0 0;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.ai-answer-formatted h4 {
+  margin: 5px 0 0;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.ai-answer-formatted p {
+  margin: 0;
+  line-height: 1.75;
+}
+
+.ai-answer-formatted strong {
+  font-weight: 800;
+  color: #a4e8bc;
+}
+
+.ai-answer-bullet {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding-left: 2px;
+}
+
+.ai-answer-bullet p {
+  flex: 1;
+}
+
+.ai-bullet-dot {
+  width: 7px;
+  height: 7px;
+  min-width: 7px;
+  margin-top: 9px;
+  border-radius: 50%;
+  background: #8dd9ae;
+}
+
+.ai-bullet-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 21px;
+  height: 21px;
+  border-radius: 6px;
+  background: rgba(141, 217, 174, 0.12);
+  color: #a4e8bc;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.ai-answer-loading {
+  padding: 18px;
+}
+
+.ai-loading-content {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.ai-loading-content strong {
+  display: block;
+  font-size: 13px;
+}
+
+.ai-loading-content p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.ai-loading-spinner {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  border: 2px solid rgba(141, 217, 174, 0.2);
+  border-top-color: #8dd9ae;
+  border-radius: 50%;
+  animation: ai-answer-spin 0.8s linear infinite;
+}
+
+@keyframes ai-answer-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 600px) {
+  .ai-answer {
+    padding: 15px;
+  }
+
+  .ai-answer-formatted {
+    font-size: 13px;
+  }
+
+  .ai-answer-formatted h3 {
+    font-size: 16px;
+  }
+}
