@@ -18,7 +18,22 @@ const matchQuery = queryOptions({
   queryFn: () => getMatch(),
   staleTime: 60000,
 });
+const demoMatchQuery = queryOptions({
+  queryKey: ['demo-match'],
+  queryFn: async () => {
+    const response = await fetch('/api/matches');
 
+    if (!response.ok) {
+      throw new Error('Unable to load demo match');
+    }
+
+    const result = await response.json();
+
+    return result.matches?.find((match: any) => match.id === 'demo') ?? null;
+  },
+  staleTime: 0,
+  refetchInterval: 3000,
+});
 const liveMatchesQuery = queryOptions({
   queryKey: ['cricket', 'live'],
   queryFn: async () => {
@@ -351,6 +366,7 @@ function MatchCentre() {
     isLoading: liveMatchesLoading,
     error: liveMatchesError,
   } = useQuery(liveMatchesQuery);
+  const { data: demoMatch } = useQuery(demoMatchQuery);
 
   const { tab = 'commentary' } = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -1438,7 +1454,44 @@ if (notice === 'EMAIL_CONFIRMED') {
               </small>
             </div>
           </div>
+{demoMatch && (
+  <button
+    key="demo-simulator"
+    className="real-match-item demo-simulator-item"
+    onClick={() => {
+      void navigate({
+        to: '/match/$matchId',
+        params: { matchId: 'demo' },
+      });
+    }}
+  >
+    <div className="real-match-competition">
+      <strong>DEMO SIMULATOR — NOT A REAL MATCH</strong>
+      <span>SIMULATED LIVE</span>
+    </div>
 
+    <div className="real-match-teams">
+      <span>{demoMatch.title}</span>
+      <strong>
+        {demoMatch.runs}/{demoMatch.wickets}
+      </strong>
+    </div>
+
+    <div className="real-match-footer">
+      <span>Automatically simulated cricket match</span>
+      <span>
+        Overs: {Math.floor(demoMatch.legal_balls / 6)}.
+        {demoMatch.legal_balls % 6}
+      </span>
+    </div>
+  </button>
+)}
+
+
+
+
+
+<br /><br />
           {/* Real matches from SportScore API */}
           <section className="panel real-live-matches">
             <div className="panel-heading">
@@ -1462,14 +1515,18 @@ if (notice === 'EMAIL_CONFIRMED') {
             )}
 
             <div className="real-match-list">
+              
               {liveMatches.map((match: any) => (
                 <button
-                  key={match.url}
+                  key={match.id ?? match.url}
                   className={`real-match-item ${
                     selectedMatch?.url === match.url ? 'selected' : ''
                   }`}
                   onClick={() => {
-  const matchId = match.url?.split('/').filter(Boolean).pop();
+  const matchId =
+    match.id === 'demo'
+      ? 'demo'
+      : match.url?.split('/').filter(Boolean).pop();
 
   if (matchId) {
     void navigate({
@@ -1480,28 +1537,51 @@ if (notice === 'EMAIL_CONFIRMED') {
 }}
                 >
                   <div className="real-match-competition">
-                    {match.competition}
-                    <span>{getMatchStatus(match)}</span>
-                  </div>
+  {match.id === 'demo'
+    ? match.title
+    : match.competition}
+  <span>
+    {match.id === 'demo' ? 'LIVE · DEMO' : getMatchStatus(match)}
+  </span>
+</div>
 
-                  <div className="real-match-teams">
-                    <span>{match.home}</span>
-                    <strong>{match.home_score_text || match.home_score}</strong>
-                  </div>
-
-                  <div className="real-match-teams">
-                    <span>{match.away}</span>
-                    <strong>{match.away_score_text || match.away_score}</strong>
-                  </div>
-
-                  <div className="real-match-footer">
-                    <span>
-                      {match.coverage_mlive
-                        ? 'Live coverage available'
-                        : 'Limited live coverage'}
-                    </span>
-                    <span>{getMatchStatus(match)}</span>
-                  </div>
+{match.id === 'demo' ? (
+  <>
+    <div className="real-match-teams">
+      <span>India</span>
+      <strong>{match.runs}/{match.wickets}</strong>
+    </div>
+    <div className="real-match-teams">
+      <span>Overs</span>
+      <strong>
+        {Math.floor(match.legal_balls / 6)}.{match.legal_balls % 6}
+      </strong>
+    </div>
+    <div className="real-match-footer">
+      <span>Automatic ball simulator</span>
+      <span>Updates every 3 seconds</span>
+    </div>
+  </>
+) : (
+  <>
+    <div className="real-match-teams">
+      <span>{match.home}</span>
+      <strong>{match.home_score_text || match.home_score}</strong>
+    </div>
+    <div className="real-match-teams">
+      <span>{match.away}</span>
+      <strong>{match.away_score_text || match.away_score}</strong>
+    </div>
+    <div className="real-match-footer">
+      <span>
+        {match.coverage_mlive
+          ? 'Live coverage available'
+          : 'Limited live coverage'}
+      </span>
+      <span>{getMatchStatus(match)}</span>
+    </div>
+  </>
+)}
                 </button>
               ))}
             </div>
