@@ -1,4 +1,3 @@
-
 import { createFileRoute } from '@tanstack/react-router';
 import { queryOptions, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -1469,7 +1468,16 @@ if (notice === 'EMAIL_CONFIRMED') {
                   className={`real-match-item ${
                     selectedMatch?.url === match.url ? 'selected' : ''
                   }`}
-                  onClick={() => setSelectedLiveMatch(match.url)}
+                  onClick={() => {
+  const matchId = match.url?.split('/').filter(Boolean).pop();
+
+  if (matchId) {
+    void navigate({
+      to: '/match/$matchId',
+      params: { matchId },
+    });
+  }
+}}
                 >
                   <div className="real-match-competition">
                     {match.competition}

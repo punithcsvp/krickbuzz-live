@@ -3422,3 +3422,397 @@ td:first-child {
   color: #fff;
   background: #c83232;
 }
+
+
+/* =========================================
+   KRIKBUZZ LIVE - MATCH SELECTION HOMEPAGE
+========================================= */
+
+.match-home {
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.match-home-header {
+  min-height: 76px;
+  padding: 0 5%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+
+.match-home-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.match-home-logo {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--primary);
+  color: white;
+}
+
+.match-home-brand strong {
+  display: block;
+  font-size: 15px;
+  letter-spacing: 1px;
+}
+
+.match-home-brand strong span {
+  color: var(--primary);
+}
+
+.match-home-brand small {
+  display: block;
+  margin-top: 4px;
+  font-size: 8px;
+  letter-spacing: 1.2px;
+  color: var(--muted-foreground);
+}
+
+.match-home-live-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.match-home-live-indicator > span,
+.match-home-eyebrow > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.match-home-main {
+  width: min(1180px, 90%);
+  margin: 0 auto;
+  padding: 65px 0 25px;
+}
+
+.match-home-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 48px;
+}
+
+.match-home-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--primary);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 1.5px;
+  margin-bottom: 14px;
+}
+
+.match-home-heading h1 {
+  font-size: clamp(30px, 5vw, 46px);
+  letter-spacing: -1.5px;
+  line-height: 1.2;
+}
+
+.match-home-heading h1 span {
+  color: var(--primary);
+}
+
+.match-home-heading p {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.match-home-refresh {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 15px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.match-home-refresh:hover {
+  background: var(--secondary);
+}
+
+.match-home-refresh:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.match-home-spinning {
+  animation: match-home-spin 1s linear infinite;
+}
+
+@keyframes match-home-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.match-home-section {
+  width: 100%;
+}
+
+.match-home-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 22px;
+}
+
+.match-home-section-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 17px;
+  font-weight: 750;
+}
+
+.match-home-section-heading h2 svg {
+  color: var(--primary);
+}
+
+.match-home-section-heading p {
+  margin-top: 7px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.match-home-count {
+  color: var(--muted-foreground);
+  font-size: 9px;
+  letter-spacing: 1px;
+  font-weight: 700;
+}
+
+.match-home-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.match-home-card {
+  min-width: 0;
+  min-height: 180px;
+  padding: 20px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform .2s, border-color .2s;
+}
+
+.match-home-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--primary);
+}
+
+.match-home-card:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+.match-home-card-top,
+.match-home-card-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.match-home-competition {
+  color: var(--primary);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: .7px;
+}
+
+.match-home-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.match-home-status.is-live {
+  color: var(--primary);
+}
+
+.match-home-status > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.match-home-teams {
+  margin: 20px 0;
+}
+
+.match-home-team {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  font-size: 13px;
+}
+
+.match-home-team strong {
+  font-size: 13px;
+  font-weight: 750;
+  text-align: right;
+}
+
+.match-home-card-bottom {
+  padding-top: 13px;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 9px;
+}
+
+.match-home-open {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--primary);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.match-home-message {
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  padding: 25px;
+}
+
+.match-home-message h3 {
+  color: var(--foreground);
+  font-size: 15px;
+}
+
+.match-home-message p {
+  font-size: 11px;
+}
+
+.match-home-message > button {
+  margin-top: 5px;
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.match-home-loader {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: match-home-spin .8s linear infinite;
+}
+
+.match-home-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 65px;
+  padding: 20px 0;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+
+.match-home-footer strong {
+  color: var(--foreground);
+  letter-spacing: 1px;
+}
+
+@media (max-width: 700px) {
+  .match-home-header {
+    min-height: 65px;
+    padding: 0 5%;
+  }
+
+  .match-home-main {
+    padding-top: 40px;
+  }
+
+  .match-home-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    margin-bottom: 35px;
+  }
+
+  .match-home-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .match-home-section-heading {
+    align-items: flex-start;
+  }
+
+  .match-home-card {
+    min-height: 170px;
+  }
+
+  .match-home-footer {
+    margin-top: 40px;
+  }
+}
+
+@media (max-width: 380px) {
+  .match-home-card {
+    padding: 15px;
+  }
+
+  .match-home-team {
+    font-size: 11px;
+  }
+
+  .match-home-card-bottom {
+    font-size: 8px;
+  }
+}
+
+
+/* Homepage: hide match details below the live match list */
+main:has(.real-live-matches) .real-match-details,
+main:has(.real-live-matches) .admin-controls,
+main:has(.real-live-matches) .dashboard-grid {
+  display: none !important;
+}
