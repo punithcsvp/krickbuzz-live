@@ -3016,3 +3016,409 @@ td:first-child {
     font-size: 16px;
   }
 }
+
+.ai-match-commentary {
+  margin-bottom: 16px;
+}
+
+.ai-match-commentary .panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ai-commentary-text {
+  margin-top: 14px;
+  padding: 16px;
+  border-left: 3px solid var(--accent, #38bdf8);
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.07);
+  line-height: 1.7;
+  font-size: 14px;
+}
+
+.ai-match-commentary .primary-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Scorecard batting table */
+
+.scorecard-section-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 22px 0 12px;
+  color: var(--text-primary, #f1f5f9);
+}
+
+.scorecard-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border, #26313d);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.scorecard-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 520px;
+  font-size: 13px;
+}
+
+.scorecard-data-table thead {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.scorecard-data-table th {
+  padding: 14px 12px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  border-bottom: 1px solid var(--border, #26313d);
+}
+
+.scorecard-data-table td {
+  padding: 16px 12px;
+  text-align: center;
+  color: #cbd5e1;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  font-variant-numeric: tabular-nums;
+}
+
+.scorecard-data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.scorecard-data-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.scorecard-data-table .batter-column {
+  text-align: left;
+  min-width: 190px;
+}
+
+.scorecard-data-table .batter-name {
+  text-align: left;
+  color: #f1f5f9;
+  font-weight: 600;
+}
+
+.scorecard-data-table .batting-runs {
+  color: #4ade80;
+  font-weight: 700;
+}
+
+.not-out-indicator {
+  display: block;
+  margin-top: 4px;
+  color: #4ade80;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+/* =================================
+   KRIKBUZZ - MATCH STATISTICS
+================================= */
+
+.stats-analysis-panel {
+  overflow: hidden;
+}
+
+.stats-analysis-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 22px 0 30px;
+}
+
+.stats-analysis-card {
+  position: relative;
+  min-width: 0;
+  padding: 18px 16px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+  transition: border-color 0.2s ease,
+              background 0.2s ease,
+              transform 0.2s ease;
+}
+
+.stats-analysis-card:hover {
+  border-color: rgba(74, 222, 128, 0.35);
+  background: rgba(74, 222, 128, 0.035);
+  transform: translateY(-2px);
+}
+
+.stats-analysis-card small {
+  display: block;
+  margin-bottom: 12px;
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.9px;
+}
+
+.stats-analysis-card strong {
+  display: block;
+  color: #f8fafc;
+  font-size: 27px;
+  line-height: 1.2;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-analysis-card span {
+  display: block;
+  margin-top: 7px;
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+/* Section headings */
+
+.stats-analysis-title {
+  margin: 30px 0 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  color: #f1f5f9;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* Batter performance table */
+
+.stats-batter-table {
+  min-width: 650px;
+}
+
+.stats-batter-table th {
+  padding: 15px 13px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.stats-batter-table td {
+  padding: 17px 13px;
+}
+
+.stats-batter-table .batter-name {
+  font-weight: 650;
+  color: #f8fafc;
+}
+
+.stats-batter-table .batting-runs {
+  color: #4ade80;
+  font-weight: 750;
+}
+
+/* Boundary contribution */
+
+.boundary-analysis {
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.boundary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 17px 18px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+  font-size: 13px;
+}
+
+.boundary-row:last-child {
+  border-bottom: none;
+}
+
+.boundary-row strong {
+  color: #4ade80;
+  font-size: 16px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Responsive */
+
+@media (max-width: 760px) {
+  .stats-analysis-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .stats-analysis-grid {
+    gap: 9px;
+  }
+
+  .stats-analysis-card {
+    padding: 14px 12px;
+  }
+
+  .stats-analysis-card strong {
+    font-size: 23px;
+  }
+
+  .boundary-row {
+    padding: 14px;
+  }
+}
+
+
+.real-last-balls {
+  margin-top: 22px;
+  padding: 20px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.delivery-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.delivery-heading small {
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+}
+
+.delivery-heading h3 {
+  margin: 6px 0 0;
+  color: #f8fafc;
+  font-size: 17px;
+}
+
+.delivery-status {
+  padding: 6px 10px;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.5px;
+}
+
+.delivery-status.real {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.10);
+}
+
+.delivery-status.demo {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.10);
+}
+
+.ball-chips {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.delivery-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.ball-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.10);
+  color: #e2e8f0;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.ball-chip.boundary {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.12);
+  border-color: rgba(74, 222, 128, 0.35);
+}
+
+.ball-chip.wicket {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.12);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.delivery-item small {
+  color: #94a3b8;
+  font-size: 10px;
+}
+
+.delivery-note {
+  margin: 20px 0 0;
+  padding-top: 13px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+@media (max-width: 480px) {
+  .real-last-balls {
+    padding: 15px;
+  }
+
+  .ball-chips {
+    gap: 12px;
+  }
+
+  .ball-chip {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+
+.delivery-list {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.delivery-result {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--foreground, #fff);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.delivery-result.boundary {
+  color: #fff;
+  background: #1677c8;
+}
+
+.delivery-result.wicket {
+  color: #fff;
+  background: #c83232;
+}

@@ -373,6 +373,8 @@ function MatchCentre() {
   const [chat, setChat] = useState('');
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState('');
+  const [matchCommentary, setMatchCommentary] = useState('');
+  const [generatingCommentary, setGeneratingCommentary] = useState(false);
   const [asking, setAsking] = useState(false);
   const [chatBusy, setChatBusy] = useState(false);
   const [notify, setNotify] = useState(false);
@@ -474,8 +476,9 @@ function MatchCentre() {
       return response.json();
     },
     enabled: Boolean(selectedMatchSlug),
-    staleTime: 30000,
-    refetchInterval: 30000,
+    staleTime: 0,
+    refetchInterval: 5000,
+    refetchIntervalInBackground: true,
   });
 
   const realMatch =
@@ -520,6 +523,7 @@ function MatchCentre() {
   const realInnings = Array.isArray(realMatch?.scorecard?.innings)
     ? realMatch.scorecard.innings
     : [];
+    console.log('REAL INNINGS DATA:', realInnings);
 
   const activeInningsNumber = realInnings.length
     ? Number(
@@ -1070,6 +1074,65 @@ function MatchCentre() {
       setAsking(false);
     }
   }
+  useEffect(() => {
+  let cancelled = false;
+
+  async function loadCommentary() {
+    console.log('[COMMENTARY CHECK]', {
+  selectedMatchSlug,
+  hasSession: !!session,
+  hasAccessToken: !!session?.access_token,
+});
+
+if (!selectedMatchSlug || !session?.access_token) {
+  setMatchCommentary('');
+  return;
+}
+
+    setGeneratingCommentary(true);
+    setMatchCommentary('');
+
+    try {
+      const response = await fetch('/api/cricket/commentary', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          slug: selectedMatchSlug,
+          title: selectedMatchTitle,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error ?? 'Unable to load commentary');
+      }
+
+      if (!cancelled) {
+        setMatchCommentary(result.commentary);
+      }
+    } catch (error) {
+      if (!cancelled) {
+        setMatchCommentary(
+          error instanceof Error ? error.message : 'AI commentary unavailable',
+        );
+      }
+    } finally {
+      if (!cancelled) {
+        setGeneratingCommentary(false);
+      }
+    }
+  }
+
+  void loadCommentary();
+
+  return () => {
+    cancelled = true;
+  };
+}, [selectedMatchSlug, selectedMatchTitle, session?.access_token]);
 
   async function auth(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -1452,36 +1515,6 @@ function MatchCentre() {
                       </div>
                     </div>
 
-                    <div className="real-last-balls">
-                      <small>LAST 6 REAL DELIVERIES</small>
-                      {realLastSix.length > 0 ? (
-                        <div className="ball-chips">
-                          {realLastSix.map((ball: any) => (
-                            <span
-                              key={ball.id}
-                              className={`ball-chip ${
-                                ball.wicket
-                                  ? 'wicket'
-                                  : ball.runs >= 4
-                                    ? 'boundary'
-                                    : ''
-                              }`}
-                              title={ball.commentary || 'Provider delivery event'}
-                            >
-                              {ball.wicket
-                                ? 'W'
-                                : !ball.legal
-                                  ? 'EX'
-                                  : ball.runs}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="empty">
-                          Real delivery-by-delivery data is not available from the provider for this match.
-                        </p>
-                      )}
-                    </div>
                   </div>
 
                   {realInnings.length > 0 && (
@@ -1776,6 +1809,9 @@ function MatchCentre() {
                               className={`ball-chip ${
                                 b.wicket ? 'wicket' : b.runs >= 4 ? 'boundary' : ''
                               }`}
+                              title={`${b.over !== '—' ? b.over : 'Delivery'}${
+                                b.ball ? `.${b.ball}` : ''
+                              } · ${b.commentary || 'Provider delivery event'}`}
                             >
                               {b.wicket ? 'W' : !b.legal ? 'EX' : b.runs}
                             </span>
@@ -1850,275 +1886,273 @@ function MatchCentre() {
                 ))}
               </div>
 
-              {tab === 'commentary' && (
-                <section className="panel commentary">
-                  <div className="panel-heading">
-                    <h2>
-                      <Radio size={17} /> {selectedMatch ? 'Real Match Ball-by-ball' : 'Demo Ball-by-ball'}
-                    </h2>
-                    <span className="live-text">
-                      <span className="live-dot" />
-                      {selectedMatch
-                        ? realBallEvents.length > 0
-                          ? 'Provider delivery feed'
-                          : 'Delivery feed unavailable'
-                        : paused
-                          ? 'Paused'
-                          : 'Updating demo'}
-                    </span>
-                  </div>
+              
+{tab === 'commentary' && (
+  <section className="panel commentary ai-match-commentary">
+    <div className="panel-heading">
+      <h2>
+        <Sparkles size={18} /> AI Match Commentary
+        <span className="ai-mini">AI</span>
+      </h2>
+      <span className="live-text">
+        <span className="live-dot" />
+        {selectedMatch ? 'LIVE MATCH' : 'DEMO MATCH'}
+      </span>
+    </div>
 
-                  {selectedMatch ? (
-                    <div className="feed" aria-label="Real match ball by ball commentary">
-                      <section className="panel previous-over-panel">
-                        <div className="panel-heading">
-                          <h3>
-                            Previous Over
-                            {previousOverData
-                              ? ` · ${previousOverData.over}`
-                              : ''}
-                          </h3>
+    <p className="panel-description">
+      Live match updates and insights powered by AI.
+    </p>
 
-                          {previousOverData && (
-                            <strong>
-                              {previousOverData.runs} Runs
-                              {previousOverData.wickets > 0 &&
-                                ` · ${previousOverData.wickets} Wicket(s)`}
-                            </strong>
-                          )}
-                        </div>
+    {selectedMatch ? (
+      <div className="ai-commentary-text" aria-live="polite">
+        {generatingCommentary ? (
+          <p className="muted">
+            <Activity size={16} /> Analysing the latest match data...
+          </p>
+        ) : matchCommentary ? (
+          <p>{matchCommentary}</p>
+        ) : (
+          <p className="muted">Waiting for match commentary...</p>
+        )}
+      </div>
+    ) : (
+      <div className="empty">
+        <Sparkles size={28} />
+        <p>Select a real match to view AI commentary.</p>
+      </div>
+    )}
+  </section>
+)}
 
-                        {previousOverData ? (
-                          <>
-                            {previousOverData.balls.length > 0 ? (
-                              <>
-                                <small className="muted">
-                                  BALL-BY-BALL RESULTS
-                                </small>
 
-                                <div className="ball-chips">
-                                  {previousOverData.balls.map((ball: any, index: number) => (
-                                    <span
-                                      key={`${ball.id}-${index}`}
-                                      className={`ball-chip ${
-                                        ball.wicket
-                                          ? 'wicket'
-                                          : ball.runs >= 4
-                                            ? 'boundary'
-                                            : ''
-                                      }`}
-                                      title={ball.commentary || 'Provider delivery'}
-                                    >
-                                      {ball.wicket
-                                        ? 'W'
-                                        : !ball.legal
-                                          ? 'EX'
-                                          : ball.runs}
-                                    </span>
-                                  ))}
-                                </div>
-                              </>
-                            ) : (
-                              <p className="muted">
-                                Over total received. Individual delivery details have not been supplied yet.
-                              </p>
-                            )}
+              
+{tab === 'scorecard' && (
+  <section className="panel scorecard-panel">
+    {selectedMatch ? (
+      displayedInnings ? (
+        <>
+          <div className="panel-heading">
+            <h2>
+              {selectedMatchTitle} · Innings{' '}
+              {displayedInnings.inning ?? selectedInnings + 1}
+            </h2>
 
-                            <div className="previous-over-total">
-                              <span>Total runs</span>
-                              <strong>{previousOverData.runs}</strong>
-                              <span>Wickets</span>
-                              <strong>{previousOverData.wickets}</strong>
-                            </div>
-                          </>
-                        ) : (
-                          <p className="empty">
-                            Waiting for previous-over data from SportScore.
-                            This section will update automatically when the provider supplies it.
-                          </p>
-                        )}
-                      </section>
+            <span className="live-text">
+              <span className="live-dot" />
+              REAL MATCH
+            </span>
+          </div>
 
-                      {realBallEvents.length === 0 ? (
-                        <div className="empty">
-                          <Activity size={28} />
-                          <h3>Real ball-by-ball feed unavailable</h3>
-                          <p>
-                            SportScore has not supplied delivery incidents for this match.
-                            The scoreboard and scorecard above use the real match data.
-                            We will show deliveries here when the provider makes them available.
-                          </p>
-                        </div>
-                      ) : (
-                        [...realBallEvents].reverse().slice(0, 20).map((b: any, i: number) => (
-                          <article
-                            className={`delivery ${i === 0 ? 'latest' : ''}`}
-                            key={b.id}
-                          >
-                            <div className="delivery-ball">
-                              <span>
-                                {b.over}.{b.ball}
-                              </span>
-                              <div
-                                className={`ball-outcome ${
-                                  b.wicket ? 'wicket' : b.runs >= 4 ? 'boundary' : ''
-                                }`}
-                              >
-                                {b.wicket ? 'W' : !b.legal ? 'EX' : b.runs}
-                              </div>
-                            </div>
-                            <div className="delivery-body">
-                              <div className="delivery-meta">
-                                <strong>
-                                  {b.wicket
-                                    ? 'WICKET!'
-                                    : b.runs === 6
-                                      ? 'SIX!'
-                                      : b.runs === 4
-                                        ? 'FOUR!'
-                                        : b.runs === 0
-                                          ? 'Dot ball'
-                                          : `${b.runs} run${b.runs === 1 ? '' : 's'}`}
-                                </strong>
-                                {i === 0 && <span className="new-badge">LATEST</span>}
-                              </div>
-                              <p>
-                                {b.commentary || 'Delivery information received from the provider.'}
-                              </p>
-                              {(b.bowler || b.batter) && (
-                                <span className="bowler-line">
-                                  {b.bowler} {b.bowler && b.batter ? 'to' : ''} {b.batter}
-                                </span>
-                              )}
-                            </div>
-                          </article>
-                        ))
-                      )}
-                    </div>
-                  ) : (
-                    <div className="feed" aria-label="Demo ball by ball commentary">
-                      {balls.length === 0 ? (
-                        <div className="empty">Waiting for the first delivery…</div>
-                      ) : (
-                        balls.slice(0, 12).map((b, i) => (
-                          <article className={`delivery ${i === 0 ? 'latest' : ''}`} key={b.seq}>
-                            <div className="delivery-ball">
-                              <span>
-                                {b.over_no}.{b.ball}
-                              </span>
-                              <div
-                                className={`ball-outcome ${b.wicket ? 'wicket' : b.runs >= 4 ? 'boundary' : ''}`}
-                              >
-                                {b.wicket ? 'W' : !b.legal ? 'WD' : b.runs}
-                              </div>
-                            </div>
-                            <div className="delivery-body">
-                              <div className="delivery-meta">
-                                <strong>
-                                  {b.wicket
-                                    ? 'WICKET!'
-                                    : b.runs === 6
-                                      ? 'SIX!'
-                                      : b.runs === 4
-                                        ? 'FOUR!'
-                                        : b.runs === 0
-                                          ? 'Dot ball'
-                                          : !b.legal
-                                            ? 'Wide ball'
-                                            : `${b.runs} run${b.runs === 1 ? '' : 's'}`}
-                                </strong>
-                                {i === 0 && <span className="new-badge">JUST IN</span>}
-                                <small>#{b.seq}</small>
-                              </div>
-                              <p>{b.ai_commentary ?? b.commentary}</p>
-                              <span className="bowler-line">
-                                {b.bowler} to {b.batter}
-                              </span>
-                            </div>
-                          </article>
-                        ))
-                      )}
-                    </div>
-                  )}
+          <h3 className="scorecard-section-title">
+                Current Batting
+          </h3>
 
-                  <div className="feed-footer">
-                    <ShieldCheck size={13} />
-                    {selectedMatch
-                      ? realBallEvents.length > 0
-                        ? 'Delivery events supplied by the real match provider'
-                        : 'Real delivery coverage is not currently supplied by the provider'
-                      : data.balls.some((b) => b.ai_commentary)
-                        ? 'AI commentary grounded in demo delivery data'
-                        : 'Verified delivery commentary · Demo simulation'}
-                    <span>Never miss a ball.</span>
-                  </div>
-                </section>
-              )}
+          <div className="scorecard-table-wrap">
+            <table className="scorecard-data-table">
+              <thead>
+                <tr>
+                  <th className="batter-column">BATTER</th>
+                  <th>R</th>
+                  <th>B</th>
+                  <th>4s</th>
+                  <th>6s</th>
+                  <th>SR</th>
+                </tr>
+              </thead>
 
-              {tab === 'scorecard' && (
-                <section className="panel scorecard-panel">
-                  <div className="panel-heading">
-                    <h2>Demo Match · Innings {m.innings}</h2>
-                    <span className="muted">Simulated innings</span>
-                  </div>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Batter</th>
-                        <th>R</th>
-                        <th>B</th>
-                        <th>SR</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {batterRows.map((b) => (
-                        <tr key={b.name}>
-                          <td>{b.name}</td>
-                          <td>{b.runs}</td>
-                          <td>{b.balls}</td>
-                          <td>{b.balls ? (b.runs / b.balls * 100).toFixed(1) : '0.0'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <div className="scorecard-total">
-                    Total <strong>{m.runs}/{m.wickets}</strong>
-                    <span>{overs(m.legal_balls)} overs</span>
-                  </div>
-                </section>
-              )}
+              <tbody>
+                {(displayedInnings.batting ??
+                  displayedInnings.batsmen ??
+                  [])
+                  .filter((b: any) => b.out === false)
+                  .map((b: any, index: number) => (
+                    <tr
+                      key={`${b.name ?? b.player ?? 'batter'}-${index}`}
+                    >
+                      <td className="batter-name">
+                        {b.name ?? b.player ?? b.batsman ?? 'Unknown'}
+                        <span className="not-out-indicator">
+                          not out
+                        </span>
+                      </td>
+
+                      <td className="batting-runs">
+                        {b.runs ?? b.score ?? 0}
+                      </td>
+                      <td>{b.balls ?? 0}</td>
+                      <td>{b.fours ?? b['4s'] ?? 0}</td>
+                      <td>{b.sixes ?? b['6s'] ?? 0}</td>
+                      <td>{b.sr ?? b.strike_rate ?? '—'}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="scorecard-total">
+  Total
+  <strong>
+    {liveInnings ? `${liveRuns}/${liveWickets}` : '—'}
+  </strong>
+  <span>
+    {liveInnings ? `${liveOversText} overs` : '—'}
+  </span>
+</div>  
+        </>
+      ) : (
+        <p className="muted">Scorecard data is not available for this innings.</p>
+      )
+    ) : (
+      <p className="muted">Select a live match to view its scorecard.</p>
+    )}
+  </section>
+)}
+
 
               {tab === 'stats' && (
-                <section className="panel">
-                  <div className="panel-heading">
-                    <h2>Demo runs by over</h2>
-                    <span className="muted">Simulated innings</span>
-                  </div>
-                  <div className="over-chart">
-                    {overRuns.map((r, i) => (
-                      <div className="chart-column" key={i}>
-                        <span>{r || ''}</span>
-                        <div style={{ height: `${Math.max(4, r * 5)}px` }} />
-                        <small>{i + 1}</small>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="stats-summary">
-                    <span>
-                      Fours <strong>{current.filter((b) => b.legal && b.runs === 4).length}</strong>
-                    </span>
-                    <span>
-                      Sixes <strong>{current.filter((b) => b.legal && b.runs === 6).length}</strong>
-                    </span>
-                    <span>
-                      Dot balls{' '}
-                      <strong>
-                        {current.filter((b) => b.legal && b.runs === 0 && !b.wicket).length}
-                      </strong>
-                    </span>
-                  </div>
-                </section>
-              )}
+  <section className="panel stats-analysis-panel">
+    <div className="panel-heading">
+      <h2>Batting Analysis</h2>
+      <span className="live-text">
+        <span className="live-dot" />
+        REAL MATCH
+      </span>
+    </div>
+
+    {displayedInnings ? (() => {
+      const batters =
+        displayedInnings.batting ??
+        displayedInnings.batsmen ??
+        [];
+
+      const totalBatterRuns = batters.reduce(
+        (sum: number, b: any) =>
+          sum + Number(b.runs ?? b.score ?? 0),
+        0
+      );
+
+      const totalFours = batters.reduce(
+        (sum: number, b: any) =>
+          sum + Number(b.fours ?? b['4s'] ?? 0),
+        0
+      );
+
+      const totalSixes = batters.reduce(
+        (sum: number, b: any) =>
+          sum + Number(b.sixes ?? b['6s'] ?? 0),
+        0
+      );
+
+      const totalBalls = batters.reduce(
+        (sum: number, b: any) =>
+          sum + Number(b.balls ?? 0),
+        0
+      );
+
+      return batters.length > 0 ? (
+        <>
+          <div className="stats-analysis-grid">
+            <div className="stats-analysis-card">
+              <small>BATTER RUNS</small>
+              <strong>{totalBatterRuns}</strong>
+            </div>
+
+            <div className="stats-analysis-card">
+              <small>BOUNDARIES</small>
+              <strong>{totalFours + totalSixes}</strong>
+              <span>{totalFours} fours · {totalSixes} sixes</span>
+            </div>
+
+            <div className="stats-analysis-card">
+              <small>BALLS FACED</small>
+              <strong>{totalBalls}</strong>
+            </div>
+
+            <div className="stats-analysis-card">
+              <small>BOUNDARY RUNS</small>
+              <strong>{totalFours * 4 + totalSixes * 6}</strong>
+            </div>
+          </div>
+
+          <h3 className="stats-analysis-title">
+            Batter-wise Performance
+          </h3>
+
+          <div className="scorecard-table-wrap">
+            <table className="scorecard-data-table stats-batter-table">
+              <thead>
+                <tr>
+                  <th className="batter-column">BATTER</th>
+                  <th>RUNS</th>
+                  <th>BALLS</th>
+                  <th>4s</th>
+                  <th>6s</th>
+                  <th>SR</th>
+                  <th>SHARE</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {batters.map((b: any, index: number) => {
+                  const runs = Number(b.runs ?? b.score ?? 0);
+                  const share = totalBatterRuns > 0
+                    ? (runs / totalBatterRuns) * 100
+                    : 0;
+
+                  return (
+                    <tr key={`${b.name ?? b.player ?? 'batter'}-${index}`}>
+                      <td className="batter-name">
+                        {b.name ?? b.player ?? b.batsman ?? 'Unknown'}
+                      </td>
+                      <td className="batting-runs">{runs}</td>
+                      <td>{b.balls ?? 0}</td>
+                      <td>{b.fours ?? b['4s'] ?? 0}</td>
+                      <td>{b.sixes ?? b['6s'] ?? 0}</td>
+                      <td>{b.sr ?? b.strike_rate ?? '—'}</td>
+                      <td>{share.toFixed(1)}%</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <h3 className="stats-analysis-title">
+            Boundary Contribution
+          </h3>
+
+          <div className="boundary-analysis">
+            <div className="boundary-row">
+              <span>Runs through fours</span>
+              <strong>{totalFours * 4}</strong>
+            </div>
+
+            <div className="boundary-row">
+              <span>Runs through sixes</span>
+              <strong>{totalSixes * 6}</strong>
+            </div>
+
+            <div className="boundary-row">
+              <span>Total boundary runs</span>
+              <strong>
+                {totalFours * 4 + totalSixes * 6}
+              </strong>
+            </div>
+          </div>
+        </>
+      ) : (
+        <p className="muted">
+          Batting statistics are not available.
+        </p>
+      );
+    })() : (
+      <p className="muted">
+        Select a match to view batting statistics.
+      </p>
+    )}
+  </section>
+)}
 
               {tab === 'leaderboard' && (
                 <section className="panel">
@@ -2221,6 +2255,7 @@ function MatchCentre() {
                     value={question}
                     onChange={(e) => setQuestion(e.target.value)}
                     maxLength={300}
+                    
                   />
                   <button aria-label="Ask the match" disabled={asking || !question.trim()}>
                     {asking ? <Activity size={18} /> : <ArrowUpRight size={18} />}
