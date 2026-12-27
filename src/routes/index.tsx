@@ -372,6 +372,7 @@ function MatchCentre() {
   const navigate = Route.useNavigate();
 
   const [isAdmin, setIsAdmin] = useState(false);
+  const [matchSearch, setMatchSearch] = useState('');
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiPause, setAiPause] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -398,7 +399,20 @@ function MatchCentre() {
   const [selectedInnings, setSelectedInnings] = useState<number | null>(null);
 
   const liveMatches = liveFeed?.matches ?? [];
+const filteredLiveMatches = liveMatches.filter((match: any) => {
+  const searchText = matchSearch.trim().toLowerCase();
 
+  const matchesSearch =
+    `${match.home ?? ''} ${match.away ?? ''} ${match.competition ?? ''}`
+      .toLowerCase()
+      .includes(searchText);
+
+  if (searchText) {
+    return matchesSearch;
+  }
+
+  return match.coverage_mlive === true;
+});
   const selectedMatch =
     liveMatches.find((match: any) => match.url === selectedLiveMatch) ??
     liveMatches[0];
@@ -1487,10 +1501,6 @@ if (notice === 'EMAIL_CONFIRMED') {
   </button>
 )}
 
-
-
-
-
 <br /><br />
           {/* Real matches from SportScore API */}
           <section className="panel real-live-matches">
@@ -1498,6 +1508,14 @@ if (notice === 'EMAIL_CONFIRMED') {
               <h2>
                 <Radio size={17} /> Real Live Matches
               </h2>
+              <div className="match-search">
+  <input
+    type="text"
+    placeholder="Search teams or competitions..."
+    value={matchSearch}
+    onChange={(e) => setMatchSearch(e.target.value)}
+  />
+</div>
               <span className="live-text">
                 <span className="live-dot" />
                 {liveMatchesLoading
@@ -1516,7 +1534,7 @@ if (notice === 'EMAIL_CONFIRMED') {
 
             <div className="real-match-list">
               
-              {liveMatches.map((match: any) => (
+              {filteredLiveMatches.map((match: any) => (
                 <button
                   key={match.id ?? match.url}
                   className={`real-match-item ${
