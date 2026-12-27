@@ -746,17 +746,43 @@ function MatchCentre() {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setHydrated(true);
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+  setHydrated(true);
 
-    void supabase.auth.getUser().then(({ data: u }) => {
-      if (u.user) {
-        void supabase.auth.getSession().then(({ data: s }) => setSession(s.session));
+  const { data: listener } = supabase.auth.onAuthStateChange(
+    (_event, s) => {
+      setSession(s);
+
+      if (_event === 'SIGNED_IN' && s?.user?.email_confirmed_at) {
+        const params = new URLSearchParams(window.location.search);
+
+        if (params.get('email_confirmed') === '1') {
+          setNotice('EMAIL_CONFIRMED');
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
       }
-    });
+    },
+  );
 
-    return () => listener.subscription.unsubscribe();
-  }, []);
+  void supabase.auth.getUser().then(({ data: u }) => {
+    if (u.user) {
+      void supabase.auth.getSession().then(({ data: s }) => {
+        setSession(s.session);
+
+        const params = new URLSearchParams(window.location.search);
+
+        if (
+          params.get('email_confirmed') === '1' &&
+          u.user?.email_confirmed_at
+        ) {
+          setNotice('EMAIL_CONFIRMED');
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+      });
+    }
+  });
+
+  return () => listener.subscription.unsubscribe();
+}, []);
 
   useEffect(() => {
     if (paused) return;
@@ -1151,7 +1177,7 @@ if (!selectedMatchSlug || !session?.access_token) {
           password,
           options: {
             data: { name: String(f.get('name')) },
-            emailRedirectTo: window.location.origin,
+            emailRedirectTo: `${window.location.origin}/?email_confirmed=1`,
           },
         });
 
@@ -1201,7 +1227,45 @@ if (!selectedMatchSlug || !session?.access_token) {
   const selectedLeaderboard = selectedMatch
     ? realLeaderboardData ?? []
     : data.leaderboard;
+if (notice === 'EMAIL_CONFIRMED') {
+  return (
+    <div className="app-shell" style={{
+      minHeight: '100vh',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: '24px',
+    }}>
+      <div className="panel" style={{
+        maxWidth: '480px',
+        width: '100%',
+        textAlign: 'center',
+        padding: '40px 28px',
+      }}>
+        <div style={{ fontSize: '52px', marginBottom: '18px' }}>
+          <span role="img" aria-label="Success">✅</span>
+        </div>
 
+        <h1>Email Confirmation Successful!</h1>
+
+        <p style={{ margin: '16px 0 26px', lineHeight: 1.7 }}>
+          Your email has been verified successfully. You can now log in to
+          Krikbuzz Live using your registered credentials.
+        </p>
+
+        <button
+          className="sign-in"
+          onClick={() => {
+            setNotice('');
+            setAuthOpen(true);
+          }}
+        >
+          Continue to Login
+        </button>
+      </div>
+    </div>
+  );
+}
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -1216,19 +1280,54 @@ if (!selectedMatchSlug || !session?.access_token) {
         </a>
 
         <div className="nav-label">YOUR CRICKET, LIVE</div>
-        <button className="side-link active" onClick={() => navigate({ to: '.', search: { tab: 'commentary' } })}>
-          <Radio size={19} /> Match centre <span className="nav-pip" />
-        </button>
-        <button className="side-link" onClick={() => navigate({ to: '.', search: { tab: 'scorecard' } })}>
-          <LayoutGrid size={19} /> Scorecard
-        </button>
-        <button className="side-link" onClick={() => document.getElementById('predictions')?.scrollIntoView({ behavior: 'smooth' })}>
-          <Zap size={19} /> Predictions <small>PLAY</small>
-        </button>
-        <button className="side-link" onClick={() => navigate({ to: '.', search: { tab: 'leaderboard' } })}>
-          <Trophy size={19} /> Leaderboard
-        </button>
 
+<button
+  className="side-link active"
+  onClick={() =>
+    navigate({
+      to: '.',
+      search: { tab: 'commentary' },
+      resetScroll: false,
+    })
+  }
+>
+  <Radio size={19} /> Match centre <span className="nav-pip" />
+</button>
+
+<button
+  className="side-link"
+  onClick={() =>
+    navigate({
+      to: '.',
+      search: { tab: 'scorecard' },
+      resetScroll: false,
+    })
+  }
+>
+  <LayoutGrid size={19} /> Scorecard
+</button>
+
+<button
+  className="side-link"
+  onClick={() =>
+    document.getElementById('predictions')?.scrollIntoView({ behavior: 'smooth' })
+  }
+>
+  <Zap size={19} /> Predictions <small>PLAY</small>
+</button>
+
+<button
+  className="side-link"
+  onClick={() =>
+    navigate({
+      to: '.',
+      search: { tab: 'leaderboard' },
+      resetScroll: false,
+    })
+  }
+>
+  <Trophy size={19} /> Leaderboard
+</button>
         <div className="nav-label second">THE FAN ZONE</div>
         <button className="side-link" onClick={() => document.getElementById('fan-chat')?.scrollIntoView({ behavior: 'smooth' })}>
           <MessageCircle size={19} /> Fan chat
@@ -1400,1179 +1499,1193 @@ if (!selectedMatchSlug || !session?.access_token) {
             </div>
           </section>
 
-          {/* Real match scoreboard */}
-          {selectedMatch && (
-            <section className="panel real-match-details">
-              <div className="panel-heading">
-                <h2>
-                  <Activity size={17} /> Real Match Scoreboard
-                </h2>
-                <span className="live-text">
-                  <span className="live-dot" />
-                  {matchDetailsLoading ? 'Loading details' : 'SportScore feed'}
-                </span>
-              </div>
+            {/* Real match scoreboard */}
+            {selectedMatch && (
+              <section className="panel real-match-details">
+                <div className="panel-heading">
+                  <h2>
+                    <Activity size={17} /> Real Match Scoreboard
+                  </h2>
+                  <span className="live-text">
+                    <span className="live-dot" />
+                    {matchDetailsLoading ? 'Loading details' : 'SportScore feed'}
+                  </span>
+                </div>
 
-              {matchDetailsError && (
-                <p className="empty">
-                  Could not load detailed match information. The live match list is still available.
-                </p>
-              )}
+                {matchDetailsError && (
+                  <p className="empty">
+                    Could not load detailed match information. The live match list is still available.
+                  </p>
+                )}
 
-              {matchDetailsLoading && !realMatch && (
-                <p className="empty">Loading the selected match scorecard…</p>
-              )}
+                {matchDetailsLoading && !realMatch && (
+                  <p className="empty">Loading the selected match scorecard…</p>
+                )}
 
-              {realMatch && (
-                <>
-                  <div className="real-score-header">
-                    <div className="real-competition">
-                      {realCompetition}
-                    </div>
-
-                    <div className="real-score-teams">
-                      <div className="real-score-team">
-                        {realMatch.home_logo && (
-                          <img src={realMatch.home_logo} alt="" />
-                        )}
-                        <strong>{realHome}</strong>
-                        <span>{realHomeScore}</span>
-                        {homeInnings?.overs != null && (
-                          <small>{homeInnings.overs} overs</small>
-                        )}
+                {realMatch && (
+                  <>
+                    <div className="real-score-header">
+                      <div className="real-competition">
+                        {realCompetition}
                       </div>
 
-                      <div className="real-score-vs">VS</div>
+                      <div className="real-score-teams">
+                        <div className="real-score-team">
+                          {realMatch.home_logo && (
+                            <img src={realMatch.home_logo} alt="" />
+                          )}
+                          <strong>{realHome}</strong>
+                          <span>{realHomeScore}</span>
+                          {homeInnings?.overs != null && (
+                            <small>{homeInnings.overs} overs</small>
+                          )}
+                        </div>
 
-                      <div className="real-score-team">
-                        {realMatch.away_logo && (
-                          <img src={realMatch.away_logo} alt="" />
-                        )}
-                        <strong>{realAway}</strong>
-                        <span>{realAwayScore}</span>
-                        {awayInnings?.overs != null && (
-                          <small>{awayInnings.overs} overs</small>
-                        )}
+                        <div className="real-score-vs">VS</div>
+
+                        <div className="real-score-team">
+                          {realMatch.away_logo && (
+                            <img src={realMatch.away_logo} alt="" />
+                          )}
+                          <strong>{realAway}</strong>
+                          <span>{realAwayScore}</span>
+                          {awayInnings?.overs != null && (
+                            <small>{awayInnings.overs} overs</small>
+                          )}
+                        </div>
                       </div>
+
+                      <div className="real-match-status">
+                        {realStatus}
+                      </div>
+
+                      {(realVenue || realCity) && (
+                        <div className="real-match-venue">
+                          <Globe2 size={14} />
+                          {[realVenue, realCity].filter(Boolean).join(', ')}
+                        </div>
+                      )}
                     </div>
 
-                    <div className="real-match-status">
-                      {realStatus}
+                    {/* Real live innings statistics */}
+                    <div className="real-live-stats">
+                      <div className="panel-heading">
+                        <h3>Live innings statistics</h3>
+                        <span className="muted">
+                          {battingSide
+                            ? `${battingSide === 'home' ? realHome : realAway} batting`
+                            : 'Current innings'}
+                        </span>
+                      </div>
+
+                      <div className="quick-stats">
+                        <div>
+                          <small>CURRENT SCORE</small>
+                          <strong>
+                            {liveInnings
+                              ? `${liveRuns}/${liveWickets}`
+                              : '—'}
+                          </strong>
+                        </div>
+
+                        <div>
+                          <small>CURRENT RUN RATE</small>
+                          <strong>
+                            {liveRunRate}
+                            <span> RPO</span>
+                          </strong>
+                        </div>
+
+                        <div>
+                          <small>OVERS</small>
+                          <strong>
+                            {liveOversText ?? '—'}
+                            <span>{oversLimit > 0 ? ` / ${oversLimit}` : ''}</span>
+                          </strong>
+                        </div>
+
+                        <div>
+                          <small>OVERS REMAINING</small>
+                          <strong>
+                            {liveBallsRemaining != null
+                              ? formatCricketOvers(liveBallsRemaining)
+                              : '—'}
+                          </strong>
+                        </div>
+                      </div>
+
                     </div>
 
-                    {(realVenue || realCity) && (
-                      <div className="real-match-venue">
-                        <Globe2 size={14} />
-                        {[realVenue, realCity].filter(Boolean).join(', ')}
+                    {realInnings.length > 0 && (
+                      <div className="real-scorecard">
+                        <div className="panel-heading">
+                          <h3>Match scorecard</h3>
+                          <span className="muted">
+                            {realInnings.length} innings
+                          </span>
+                        </div>
+
+                        <div
+                          className={`real-innings-tabs ${
+                            displayedInningsNumber ===
+                            Number(realInnings[1]?.inning ?? 2)
+                              ? 'second-active'
+                              : ''
+                          }`}
+                          role="tablist"
+                          aria-label="Select innings"
+                        >
+                          <span
+                            className="real-innings-indicator"
+                            aria-hidden="true"
+                          />
+
+                          {realInnings.map((innings: any, index: number) => {
+                            const inningsNumber = Number(
+                              innings.inning ?? index + 1
+                            );
+
+                            const isSelected =
+                              displayedInningsNumber === inningsNumber;
+
+                            return (
+                              <button
+                                key={inningsNumber}
+                                type="button"
+                                role="tab"
+                                aria-selected={isSelected}
+                                className={`real-innings-tab ${
+                                  isSelected ? 'selected' : ''
+                                }`}
+                                onClick={() =>
+                                  setSelectedInnings(inningsNumber)
+                                }
+                              >
+                                {inningsNumber === 1
+                                  ? '1st Innings'
+                                  : inningsNumber === 2
+                                    ? '2nd Innings'
+                                    : `${inningsNumber}th Innings`}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {displayedInnings && (() => {
+                          const innings = displayedInnings;
+
+                          const batting = Array.isArray(innings.batting)
+                            ? innings.batting
+                            : Array.isArray(innings.batsmen)
+                              ? innings.batsmen
+                              : [];
+
+                          const bowling = Array.isArray(innings.bowling)
+                            ? innings.bowling
+                            : Array.isArray(innings.bowlers)
+                              ? innings.bowlers
+                              : [];
+
+                          const inningsTeam =
+                            innings.team ??
+                            innings.name ??
+                            innings.team_name ??
+                            `Innings ${displayedInningsNumber}`;
+
+                          return (
+                            <div
+                              className="real-innings"
+                              key={displayedInningsNumber}
+                            >
+                              <div className="real-innings-heading">
+                                <strong>{inningsTeam}</strong>
+
+                                {innings.runs != null && (
+                                  <span>
+                                    {innings.runs}/{innings.wickets ?? 0}
+                                    {innings.overs != null &&
+                                      ` (${innings.overs} ov)`}
+                                  </span>
+                                )}
+                              </div>
+
+                              {batting.length > 0 && (
+                                <>
+                                  <h4>Batting</h4>
+                                  <div className="real-table-scroll">
+                                    <table>
+                                      <thead>
+                                        <tr>
+                                          <th>Batter</th>
+                                          <th>R</th>
+                                          <th>B</th>
+                                          <th>4s</th>
+                                          <th>6s</th>
+                                          <th>SR</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {batting.map((player: any, playerIndex: number) => (
+                                          <tr
+                                            key={`${
+                                              player.name ??
+                                              player.player ??
+                                              'batter'
+                                            }-${playerIndex}`}
+                                          >
+                                            <td>
+                                              <strong>
+                                                {player.name ??
+                                                  player.player ??
+                                                  player.batsman ??
+                                                  '—'}
+                                              </strong>
+                                              {player.dismissal && (
+                                                <small className="real-dismissal">
+                                                  {player.dismissal}
+                                                </small>
+                                              )}
+                                            </td>
+                                            <td>{player.runs ?? player.score ?? 0}</td>
+                                            <td>{player.balls ?? 0}</td>
+                                            <td>{player.fours ?? player['4s'] ?? 0}</td>
+                                            <td>{player.sixes ?? player['6s'] ?? 0}</td>
+                                            <td>{player.strike_rate ?? player.sr ?? '—'}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </>
+                              )}
+
+                              {bowling.length > 0 && (
+                                <>
+                                  <h4>Bowling</h4>
+                                  <div className="real-table-scroll">
+                                    <table>
+                                      <thead>
+                                        <tr>
+                                          <th>Bowler</th>
+                                          <th>O</th>
+                                          <th>M</th>
+                                          <th>R</th>
+                                          <th>W</th>
+                                          <th>Econ</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {bowling.map((player: any, playerIndex: number) => (
+                                          <tr
+                                            key={`${
+                                              player.name ??
+                                              player.player ??
+                                              'bowler'
+                                            }-${playerIndex}`}
+                                          >
+                                            <td>
+                                              {player.name ?? player.player ?? '—'}
+                                            </td>
+                                            <td>{player.overs ?? player.o ?? '—'}</td>
+                                            <td>{player.maidens ?? player.m ?? 0}</td>
+                                            <td>{player.runs ?? player.r ?? 0}</td>
+                                            <td>{player.wickets ?? player.w ?? 0}</td>
+                                            <td>{player.economy ?? player.eco ?? '—'}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </>
+                              )}
+
+                              {batting.length === 0 && bowling.length === 0 && (
+                                <p className="empty">
+                                  Detailed player scorecard is not available for this innings.
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
-                  </div>
 
-                  {/* Real live innings statistics */}
-                  <div className="real-live-stats">
-                    <div className="panel-heading">
-                      <h3>Live innings statistics</h3>
-                      <span className="muted">
-                        {battingSide
-                          ? `${battingSide === 'home' ? realHome : realAway} batting`
-                          : 'Current innings'}
-                      </span>
+                    {realInnings.length === 0 && (
+                      <p className="empty">
+                        The provider has not supplied a detailed innings scorecard for this match.
+                      </p>
+                    )}
+
+                    <div className="real-data-note">
+                      <ShieldCheck size={13} />
+                      Real match information supplied by SportScore. Refreshes automatically.
                     </div>
+                  </>
+                )}
+              </section>
+            )}
 
-                    <div className="quick-stats">
-                      <div>
-                        <small>CURRENT SCORE</small>
-                        <strong>
-                          {liveInnings
-                            ? `${liveRuns}/${liveWickets}`
-                            : '—'}
-                        </strong>
-                      </div>
+            {isAdmin && (
+              <section className="panel admin-controls">
+                <div>
+                  <ShieldCheck size={16} />
+                  <strong>Admin match controls</strong>
+                  <span>
+                    {aiPause
+                      ? `AI paused: ${aiPause}`
+                      : aiEnabled
+                        ? 'AI commentary enabled · External worker required'
+                        : 'AI commentary off · Verified feed active'}
+                  </span>
+                </div>
+                <button
+                  onClick={async () => {
+                    try {
+                      await request('simulate', {});
+                      await refetch();
+                    } catch (e) {
+                      setNotice(e instanceof Error ? e.message : 'Please try again');
+                    }
+                  }}
+                >
+                  Simulate delivery
+                </button>
+                <button
+                  onClick={async () => {
+                    try {
+                      await request('commentary-settings', { enabled: !aiEnabled });
+                      setAiEnabled(!aiEnabled);
+                      setAiPause(null);
+                    } catch (e) {
+                      setNotice(e instanceof Error ? e.message : 'Please try again');
+                    }
+                  }}
+                >
+                  {aiEnabled ? 'Disable AI commentary' : 'Enable AI commentary'}
+                </button>
+                {aiEnabled && (
+                  <button
+                    onClick={async () => {
+                      try {
+                        const result = await request('commentary', {});
+                        setNotice(
+                          result.processed
+                            ? 'One commentary line generated.'
+                            : 'No queued work or worker is busy.',
+                        );
+                        await refetch();
+                      } catch (e) {
+                        setNotice(e instanceof Error ? e.message : 'Commentary paused');
+                      }
+                    }}
+                  >
+                    Process one commentary
+                  </button>
+                )}
+              </section>
+            )}
 
+            <div className="dashboard-grid">
+              <div className="match-column">
+                {/* Real-match statistics are separate from the demo match. */}
+                <div className="quick-stats">
+                  {selectedMatch ? (
+                    <>
                       <div>
-                        <small>CURRENT RUN RATE</small>
+                        <small>REAL MATCH RUN RATE</small>
                         <strong>
                           {liveRunRate}
                           <span> RPO</span>
                         </strong>
                       </div>
-
                       <div>
-                        <small>OVERS</small>
-                        <strong>
-                          {liveOversText ?? '—'}
-                          <span>{oversLimit > 0 ? ` / ${oversLimit}` : ''}</span>
-                        </strong>
+                        <small>LAST 6 REAL BALLS</small>
+                        {realLastSix.length > 0 ? (
+                          <div className="ball-chips">
+                            {realLastSix.map((b: any) => (
+                              <span
+                                key={b.id}
+                                className={`ball-chip ${
+                                  b.wicket ? 'wicket' : b.runs >= 4 ? 'boundary' : ''
+                                }`}
+                                title={`${b.over !== '—' ? b.over : 'Delivery'}${
+                                  b.ball ? `.${b.ball}` : ''
+                                } · ${b.commentary || 'Provider delivery event'}`}
+                              >
+                                {b.wicket ? 'W' : !b.legal ? 'EX' : b.runs}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <strong className="stats-unavailable">Unavailable</strong>
+                        )}
                       </div>
-
                       <div>
-                        <small>OVERS REMAINING</small>
+                        <small>REAL OVERS REMAINING</small>
                         <strong>
                           {liveBallsRemaining != null
                             ? formatCricketOvers(liveBallsRemaining)
                             : '—'}
+                          <span>
+                            {oversLimit > 0 ? ` / ${oversLimit}` : ''}
+                          </span>
                         </strong>
                       </div>
-                    </div>
-
-                  </div>
-
-                  {realInnings.length > 0 && (
-                    <div className="real-scorecard">
-                      <div className="panel-heading">
-                        <h3>Match scorecard</h3>
-                        <span className="muted">
-                          {realInnings.length} innings
-                        </span>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <small>DEMO RUN RATE</small>
+                        <strong>
+                          {runRate(m.runs, m.legal_balls)}
+                          <span> RPO</span>
+                        </strong>
                       </div>
-
-                      <div
-                        className={`real-innings-tabs ${
-                          displayedInningsNumber ===
-                          Number(realInnings[1]?.inning ?? 2)
-                            ? 'second-active'
-                            : ''
-                        }`}
-                        role="tablist"
-                        aria-label="Select innings"
-                      >
-                        <span
-                          className="real-innings-indicator"
-                          aria-hidden="true"
-                        />
-
-                        {realInnings.map((innings: any, index: number) => {
-                          const inningsNumber = Number(
-                            innings.inning ?? index + 1
-                          );
-
-                          const isSelected =
-                            displayedInningsNumber === inningsNumber;
-
-                          return (
-                            <button
-                              key={inningsNumber}
-                              type="button"
-                              role="tab"
-                              aria-selected={isSelected}
-                              className={`real-innings-tab ${
-                                isSelected ? 'selected' : ''
-                              }`}
-                              onClick={() =>
-                                setSelectedInnings(inningsNumber)
-                              }
-                            >
-                              {inningsNumber === 1
-                                ? '1st Innings'
-                                : inningsNumber === 2
-                                  ? '2nd Innings'
-                                  : `${inningsNumber}th Innings`}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {displayedInnings && (() => {
-                        const innings = displayedInnings;
-
-                        const batting = Array.isArray(innings.batting)
-                          ? innings.batting
-                          : Array.isArray(innings.batsmen)
-                            ? innings.batsmen
-                            : [];
-
-                        const bowling = Array.isArray(innings.bowling)
-                          ? innings.bowling
-                          : Array.isArray(innings.bowlers)
-                            ? innings.bowlers
-                            : [];
-
-                        const inningsTeam =
-                          innings.team ??
-                          innings.name ??
-                          innings.team_name ??
-                          `Innings ${displayedInningsNumber}`;
-
-                        return (
-                          <div
-                            className="real-innings"
-                            key={displayedInningsNumber}
-                          >
-                            <div className="real-innings-heading">
-                              <strong>{inningsTeam}</strong>
-
-                              {innings.runs != null && (
-                                <span>
-                                  {innings.runs}/{innings.wickets ?? 0}
-                                  {innings.overs != null &&
-                                    ` (${innings.overs} ov)`}
-                                </span>
-                              )}
-                            </div>
-
-                            {batting.length > 0 && (
-                              <>
-                                <h4>Batting</h4>
-                                <div className="real-table-scroll">
-                                  <table>
-                                    <thead>
-                                      <tr>
-                                        <th>Batter</th>
-                                        <th>R</th>
-                                        <th>B</th>
-                                        <th>4s</th>
-                                        <th>6s</th>
-                                        <th>SR</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {batting.map((player: any, playerIndex: number) => (
-                                        <tr
-                                          key={`${
-                                            player.name ??
-                                            player.player ??
-                                            'batter'
-                                          }-${playerIndex}`}
-                                        >
-                                          <td>
-                                            <strong>
-                                              {player.name ??
-                                                player.player ??
-                                                player.batsman ??
-                                                '—'}
-                                            </strong>
-                                            {player.dismissal && (
-                                              <small className="real-dismissal">
-                                                {player.dismissal}
-                                              </small>
-                                            )}
-                                          </td>
-                                          <td>{player.runs ?? player.score ?? 0}</td>
-                                          <td>{player.balls ?? 0}</td>
-                                          <td>{player.fours ?? player['4s'] ?? 0}</td>
-                                          <td>{player.sixes ?? player['6s'] ?? 0}</td>
-                                          <td>{player.strike_rate ?? player.sr ?? '—'}</td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              </>
-                            )}
-
-                            {bowling.length > 0 && (
-                              <>
-                                <h4>Bowling</h4>
-                                <div className="real-table-scroll">
-                                  <table>
-                                    <thead>
-                                      <tr>
-                                        <th>Bowler</th>
-                                        <th>O</th>
-                                        <th>M</th>
-                                        <th>R</th>
-                                        <th>W</th>
-                                        <th>Econ</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {bowling.map((player: any, playerIndex: number) => (
-                                        <tr
-                                          key={`${
-                                            player.name ??
-                                            player.player ??
-                                            'bowler'
-                                          }-${playerIndex}`}
-                                        >
-                                          <td>
-                                            {player.name ?? player.player ?? '—'}
-                                          </td>
-                                          <td>{player.overs ?? player.o ?? '—'}</td>
-                                          <td>{player.maidens ?? player.m ?? 0}</td>
-                                          <td>{player.runs ?? player.r ?? 0}</td>
-                                          <td>{player.wickets ?? player.w ?? 0}</td>
-                                          <td>{player.economy ?? player.eco ?? '—'}</td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              </>
-                            )}
-
-                            {batting.length === 0 && bowling.length === 0 && (
-                              <p className="empty">
-                                Detailed player scorecard is not available for this innings.
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  )}
-
-                  {realInnings.length === 0 && (
-                    <p className="empty">
-                      The provider has not supplied a detailed innings scorecard for this match.
-                    </p>
-                  )}
-
-                  <div className="real-data-note">
-                    <ShieldCheck size={13} />
-                    Real match information supplied by SportScore. Refreshes automatically.
-                  </div>
-                </>
-              )}
-            </section>
-          )}
-
-          {isAdmin && (
-            <section className="panel admin-controls">
-              <div>
-                <ShieldCheck size={16} />
-                <strong>Admin match controls</strong>
-                <span>
-                  {aiPause
-                    ? `AI paused: ${aiPause}`
-                    : aiEnabled
-                      ? 'AI commentary enabled · External worker required'
-                      : 'AI commentary off · Verified feed active'}
-                </span>
-              </div>
-              <button
-                onClick={async () => {
-                  try {
-                    await request('simulate', {});
-                    await refetch();
-                  } catch (e) {
-                    setNotice(e instanceof Error ? e.message : 'Please try again');
-                  }
-                }}
-              >
-                Simulate delivery
-              </button>
-              <button
-                onClick={async () => {
-                  try {
-                    await request('commentary-settings', { enabled: !aiEnabled });
-                    setAiEnabled(!aiEnabled);
-                    setAiPause(null);
-                  } catch (e) {
-                    setNotice(e instanceof Error ? e.message : 'Please try again');
-                  }
-                }}
-              >
-                {aiEnabled ? 'Disable AI commentary' : 'Enable AI commentary'}
-              </button>
-              {aiEnabled && (
-                <button
-                  onClick={async () => {
-                    try {
-                      const result = await request('commentary', {});
-                      setNotice(
-                        result.processed
-                          ? 'One commentary line generated.'
-                          : 'No queued work or worker is busy.',
-                      );
-                      await refetch();
-                    } catch (e) {
-                      setNotice(e instanceof Error ? e.message : 'Commentary paused');
-                    }
-                  }}
-                >
-                  Process one commentary
-                </button>
-              )}
-            </section>
-          )}
-
-          <div className="dashboard-grid">
-            <div className="match-column">
-              {/* Real-match statistics are separate from the demo match. */}
-              <div className="quick-stats">
-                {selectedMatch ? (
-                  <>
-                    <div>
-                      <small>REAL MATCH RUN RATE</small>
-                      <strong>
-                        {liveRunRate}
-                        <span> RPO</span>
-                      </strong>
-                    </div>
-                    <div>
-                      <small>LAST 6 REAL BALLS</small>
-                      {realLastSix.length > 0 ? (
+                      <div>
+                        <small>DEMO LAST 6 BALLS</small>
                         <div className="ball-chips">
-                          {realLastSix.map((b: any) => (
+                          {recent.map((b) => (
                             <span
-                              key={b.id}
-                              className={`ball-chip ${
-                                b.wicket ? 'wicket' : b.runs >= 4 ? 'boundary' : ''
-                              }`}
-                              title={`${b.over !== '—' ? b.over : 'Delivery'}${
-                                b.ball ? `.${b.ball}` : ''
-                              } · ${b.commentary || 'Provider delivery event'}`}
+                              key={b.seq}
+                              className={`ball-chip ${b.wicket ? 'wicket' : b.runs >= 4 ? 'boundary' : ''}`}
                             >
-                              {b.wicket ? 'W' : !b.legal ? 'EX' : b.runs}
+                              {b.wicket ? 'W' : !b.legal ? 'wd' : b.runs}
                             </span>
                           ))}
                         </div>
-                      ) : (
-                        <strong className="stats-unavailable">Unavailable</strong>
-                      )}
-                    </div>
-                    <div>
-                      <small>REAL OVERS REMAINING</small>
-                      <strong>
-                        {liveBallsRemaining != null
-                          ? formatCricketOvers(liveBallsRemaining)
-                          : '—'}
-                        <span>
-                          {oversLimit > 0 ? ` / ${oversLimit}` : ''}
-                        </span>
-                      </strong>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div>
-                      <small>DEMO RUN RATE</small>
-                      <strong>
-                        {runRate(m.runs, m.legal_balls)}
-                        <span> RPO</span>
-                      </strong>
-                    </div>
-                    <div>
-                      <small>DEMO LAST 6 BALLS</small>
-                      <div className="ball-chips">
-                        {recent.map((b) => (
-                          <span
-                            key={b.seq}
-                            className={`ball-chip ${b.wicket ? 'wicket' : b.runs >= 4 ? 'boundary' : ''}`}
-                          >
-                            {b.wicket ? 'W' : !b.legal ? 'wd' : b.runs}
-                          </span>
-                        ))}
                       </div>
-                    </div>
-                    <div>
-                      <small>DEMO OVERS REMAINING</small>
-                      <strong>
-                        {overs(Math.max(0, 120 - m.legal_balls))}
-                        <span> / 20</span>
-                      </strong>
-                    </div>
-                  </>
-                )}
-              </div>
+                      <div>
+                        <small>DEMO OVERS REMAINING</small>
+                        <strong>
+                          {overs(Math.max(0, 120 - m.legal_balls))}
+                          <span> / 20</span>
+                        </strong>
+                      </div>
+                    </>
+                  )}
+                </div>
 
-              <div className="tabs" role="tablist" aria-label="Match information">
-                {[
-                  ['commentary', 'Commentary'],
-                  ['scorecard', 'Scorecard'],
-                  ['stats', 'Match stats'],
-                  ['leaderboard', 'Leaderboard'],
-                ].map(([key, label]) => (
-                  <button
-                    key={key}
-                    role="tab"
-                    aria-selected={tab === key}
-                    className={tab === key ? 'selected' : ''}
-                    onClick={() => navigate({ to: '.', search: { tab: key ?? 'commentary' } })}
-                  >
-                    {label}
-                    {key === 'commentary' && <span className="tab-dot" />}
-                  </button>
-                ))}
-              </div>
-
-              
-{tab === 'commentary' && (
-  <section className="panel commentary ai-match-commentary">
-    <div className="panel-heading">
-      <h2>
-        <Sparkles size={18} /> AI Match Commentary
-        <span className="ai-mini">AI</span>
-      </h2>
-      <span className="live-text">
-        <span className="live-dot" />
-        {selectedMatch ? 'LIVE MATCH' : 'DEMO MATCH'}
-      </span>
-    </div>
-
-    <p className="panel-description">
-      Live match updates and insights powered by AI.
-    </p>
-
-    {selectedMatch ? (
-      <div className="ai-commentary-text" aria-live="polite">
-        {generatingCommentary ? (
-          <p className="muted">
-            <Activity size={16} /> Analysing the latest match data...
-          </p>
-        ) : matchCommentary ? (
-          <p>{matchCommentary}</p>
-        ) : (
-          <p className="muted">Waiting for match commentary...</p>
-        )}
-      </div>
-    ) : (
-      <div className="empty">
-        <Sparkles size={28} />
-        <p>Select a real match to view AI commentary.</p>
-      </div>
-    )}
-  </section>
-)}
-
-
-              
-{tab === 'scorecard' && (
-  <section className="panel scorecard-panel">
-    {selectedMatch ? (
-      displayedInnings ? (
-        <>
-          <div className="panel-heading">
-            <h2>
-              {selectedMatchTitle} · Innings{' '}
-              {displayedInnings.inning ?? selectedInnings + 1}
-            </h2>
-
-            <span className="live-text">
-              <span className="live-dot" />
-              REAL MATCH
-            </span>
-          </div>
-
-          <h3 className="scorecard-section-title">
-                Current Batting
-          </h3>
-
-          <div className="scorecard-table-wrap">
-            <table className="scorecard-data-table">
-              <thead>
-                <tr>
-                  <th className="batter-column">BATTER</th>
-                  <th>R</th>
-                  <th>B</th>
-                  <th>4s</th>
-                  <th>6s</th>
-                  <th>SR</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {(displayedInnings.batting ??
-                  displayedInnings.batsmen ??
-                  [])
-                  .filter((b: any) => b.out === false)
-                  .map((b: any, index: number) => (
-                    <tr
-                      key={`${b.name ?? b.player ?? 'batter'}-${index}`}
+                <div className="tabs" role="tablist" aria-label="Match information">
+                  {[
+                    ['commentary', 'Commentary'],
+                    ['scorecard', 'Scorecard'],
+                    ['stats', 'Match stats'],
+                    ['leaderboard', 'Leaderboard'],
+                  ].map(([key, label]) => (
+                    <button
+                      key={key}
+                      role="tab"
+                      aria-selected={tab === key}
+                      className={tab === key ? 'selected' : ''}
+                      onClick={() =>
+  navigate({
+    to: '.',
+    search: { tab: key ?? 'commentary' },
+    resetScroll: false,
+  })
+}
                     >
-                      <td className="batter-name">
-                        {b.name ?? b.player ?? b.batsman ?? 'Unknown'}
-                        <span className="not-out-indicator">
-                          not out
-                        </span>
-                      </td>
-
-                      <td className="batting-runs">
-                        {b.runs ?? b.score ?? 0}
-                      </td>
-                      <td>{b.balls ?? 0}</td>
-                      <td>{b.fours ?? b['4s'] ?? 0}</td>
-                      <td>{b.sixes ?? b['6s'] ?? 0}</td>
-                      <td>{b.sr ?? b.strike_rate ?? '—'}</td>
-                    </tr>
+                      {label}
+                      {key === 'commentary' && <span className="tab-dot" />}
+                    </button>
                   ))}
-              </tbody>
-            </table>
-          </div>
+                </div>
 
-          <div className="scorecard-total">
-  Total
-  <strong>
-    {liveInnings ? `${liveRuns}/${liveWickets}` : '—'}
-  </strong>
-  <span>
-    {liveInnings ? `${liveOversText} overs` : '—'}
-  </span>
-</div>  
-        </>
-      ) : (
-        <p className="muted">Scorecard data is not available for this innings.</p>
-      )
-    ) : (
-      <p className="muted">Select a live match to view its scorecard.</p>
-    )}
-  </section>
-)}
+                
+  {tab === 'commentary' && (
+    <section className="panel commentary ai-match-commentary">
+      <div className="panel-heading">
+        <h2>
+          <Sparkles size={18} /> AI Match Commentary
+          <span className="ai-mini">AI</span>
+        </h2>
+        <span className="live-text">
+          <span className="live-dot" />
+          {selectedMatch ? 'LIVE MATCH' : 'DEMO MATCH'}
+        </span>
+      </div>
 
-
-              {tab === 'stats' && (
-  <section className="panel stats-analysis-panel">
-    <div className="panel-heading">
-      <h2>Batting Analysis</h2>
-      <span className="live-text">
-        <span className="live-dot" />
-        REAL MATCH
-      </span>
-    </div>
-
-    {displayedInnings ? (() => {
-      const batters =
-        displayedInnings.batting ??
-        displayedInnings.batsmen ??
-        [];
-
-      const totalBatterRuns = batters.reduce(
-        (sum: number, b: any) =>
-          sum + Number(b.runs ?? b.score ?? 0),
-        0
-      );
-
-      const totalFours = batters.reduce(
-        (sum: number, b: any) =>
-          sum + Number(b.fours ?? b['4s'] ?? 0),
-        0
-      );
-
-      const totalSixes = batters.reduce(
-        (sum: number, b: any) =>
-          sum + Number(b.sixes ?? b['6s'] ?? 0),
-        0
-      );
-
-      const totalBalls = batters.reduce(
-        (sum: number, b: any) =>
-          sum + Number(b.balls ?? 0),
-        0
-      );
-
-      return batters.length > 0 ? (
-        <>
-          <div className="stats-analysis-grid">
-            <div className="stats-analysis-card">
-              <small>BATTER RUNS</small>
-              <strong>{totalBatterRuns}</strong>
-            </div>
-
-            <div className="stats-analysis-card">
-              <small>BOUNDARIES</small>
-              <strong>{totalFours + totalSixes}</strong>
-              <span>{totalFours} fours · {totalSixes} sixes</span>
-            </div>
-
-            <div className="stats-analysis-card">
-              <small>BALLS FACED</small>
-              <strong>{totalBalls}</strong>
-            </div>
-
-            <div className="stats-analysis-card">
-              <small>BOUNDARY RUNS</small>
-              <strong>{totalFours * 4 + totalSixes * 6}</strong>
-            </div>
-          </div>
-
-          <h3 className="stats-analysis-title">
-            Batter-wise Performance
-          </h3>
-
-          <div className="scorecard-table-wrap">
-            <table className="scorecard-data-table stats-batter-table">
-              <thead>
-                <tr>
-                  <th className="batter-column">BATTER</th>
-                  <th>RUNS</th>
-                  <th>BALLS</th>
-                  <th>4s</th>
-                  <th>6s</th>
-                  <th>SR</th>
-                  <th>SHARE</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {batters.map((b: any, index: number) => {
-                  const runs = Number(b.runs ?? b.score ?? 0);
-                  const share = totalBatterRuns > 0
-                    ? (runs / totalBatterRuns) * 100
-                    : 0;
-
-                  return (
-                    <tr key={`${b.name ?? b.player ?? 'batter'}-${index}`}>
-                      <td className="batter-name">
-                        {b.name ?? b.player ?? b.batsman ?? 'Unknown'}
-                      </td>
-                      <td className="batting-runs">{runs}</td>
-                      <td>{b.balls ?? 0}</td>
-                      <td>{b.fours ?? b['4s'] ?? 0}</td>
-                      <td>{b.sixes ?? b['6s'] ?? 0}</td>
-                      <td>{b.sr ?? b.strike_rate ?? '—'}</td>
-                      <td>{share.toFixed(1)}%</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <h3 className="stats-analysis-title">
-            Boundary Contribution
-          </h3>
-
-          <div className="boundary-analysis">
-            <div className="boundary-row">
-              <span>Runs through fours</span>
-              <strong>{totalFours * 4}</strong>
-            </div>
-
-            <div className="boundary-row">
-              <span>Runs through sixes</span>
-              <strong>{totalSixes * 6}</strong>
-            </div>
-
-            <div className="boundary-row">
-              <span>Total boundary runs</span>
-              <strong>
-                {totalFours * 4 + totalSixes * 6}
-              </strong>
-            </div>
-          </div>
-        </>
-      ) : (
-        <p className="muted">
-          Batting statistics are not available.
-        </p>
-      );
-    })() : (
-      <p className="muted">
-        Select a match to view batting statistics.
+      <p className="panel-description">
+        Live match updates and insights powered by AI.
       </p>
-    )}
-  </section>
-)}
 
-              {tab === 'leaderboard' && (
-                <section className="panel">
+      {selectedMatch ? (
+        <div className="ai-commentary-text" aria-live="polite">
+          {generatingCommentary ? (
+            <p className="muted">
+              <Activity size={16} /> Analysing the latest match data...
+            </p>
+          ) : matchCommentary ? (
+            <p>{matchCommentary}</p>
+          ) : (
+            <p className="muted">Waiting for match commentary...</p>
+          )}
+        </div>
+      ) : (
+        <div className="empty">
+          <Sparkles size={28} />
+          <p>Select a real match to view AI commentary.</p>
+        </div>
+      )}
+    </section>
+  )}
+
+
+                
+  {tab === 'scorecard' && (
+    <section className="panel scorecard-panel">
+      {selectedMatch ? (
+        displayedInnings ? (
+          <>
+            <div className="panel-heading">
+              <h2>
+                {selectedMatchTitle} · Innings{' '}
+                {displayedInnings.inning ?? selectedInnings + 1}
+              </h2>
+
+              <span className="live-text">
+                <span className="live-dot" />
+                REAL MATCH
+              </span>
+            </div>
+
+            <h3 className="scorecard-section-title">
+                  Current Batting
+            </h3>
+
+            <div className="scorecard-table-wrap">
+              <table className="scorecard-data-table">
+                <thead>
+                  <tr>
+                    <th className="batter-column">BATTER</th>
+                    <th>R</th>
+                    <th>B</th>
+                    <th>4s</th>
+                    <th>6s</th>
+                    <th>SR</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {(displayedInnings.batting ??
+                    displayedInnings.batsmen ??
+                    [])
+                    .filter((b: any) => b.out === false)
+                    .map((b: any, index: number) => (
+                      <tr
+                        key={`${b.name ?? b.player ?? 'batter'}-${index}`}
+                      >
+                        <td className="batter-name">
+                          {b.name ?? b.player ?? b.batsman ?? 'Unknown'}
+                          <span className="not-out-indicator">
+                            not out
+                          </span>
+                        </td>
+
+                        <td className="batting-runs">
+                          {b.runs ?? b.score ?? 0}
+                        </td>
+                        <td>{b.balls ?? 0}</td>
+                        <td>{b.fours ?? b['4s'] ?? 0}</td>
+                        <td>{b.sixes ?? b['6s'] ?? 0}</td>
+                        <td>{b.sr ?? b.strike_rate ?? '—'}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="scorecard-total">
+    Total
+    <strong>
+      {liveInnings ? `${liveRuns}/${liveWickets}` : '—'}
+    </strong>
+    <span>
+      {liveInnings ? `${liveOversText} overs` : '—'}
+    </span>
+  </div>  
+          </>
+        ) : (
+          <p className="muted">Scorecard data is not available for this innings.</p>
+        )
+      ) : (
+        <p className="muted">Select a live match to view its scorecard.</p>
+      )}
+    </section>
+  )}
+
+
+                {tab === 'stats' && (
+    <section className="panel stats-analysis-panel">
+      <div className="panel-heading">
+        <h2>Batting Analysis</h2>
+        <span className="live-text">
+          <span className="live-dot" />
+          REAL MATCH
+        </span>
+      </div>
+
+      {displayedInnings ? (() => {
+        const batters =
+          displayedInnings.batting ??
+          displayedInnings.batsmen ??
+          [];
+
+        const totalBatterRuns = batters.reduce(
+          (sum: number, b: any) =>
+            sum + Number(b.runs ?? b.score ?? 0),
+          0
+        );
+
+        const totalFours = batters.reduce(
+          (sum: number, b: any) =>
+            sum + Number(b.fours ?? b['4s'] ?? 0),
+          0
+        );
+
+        const totalSixes = batters.reduce(
+          (sum: number, b: any) =>
+            sum + Number(b.sixes ?? b['6s'] ?? 0),
+          0
+        );
+
+        const totalBalls = batters.reduce(
+          (sum: number, b: any) =>
+            sum + Number(b.balls ?? 0),
+          0
+        );
+
+        return batters.length > 0 ? (
+          <>
+            <div className="stats-analysis-grid">
+              <div className="stats-analysis-card">
+                <small>BATTER RUNS</small>
+                <strong>{totalBatterRuns}</strong>
+              </div>
+
+              <div className="stats-analysis-card">
+                <small>BOUNDARIES</small>
+                <strong>{totalFours + totalSixes}</strong>
+                <span>{totalFours} fours · {totalSixes} sixes</span>
+              </div>
+
+              <div className="stats-analysis-card">
+                <small>BALLS FACED</small>
+                <strong>{totalBalls}</strong>
+              </div>
+
+              <div className="stats-analysis-card">
+                <small>BOUNDARY RUNS</small>
+                <strong>{totalFours * 4 + totalSixes * 6}</strong>
+              </div>
+            </div>
+
+            <h3 className="stats-analysis-title">
+              Batter-wise Performance
+            </h3>
+
+            <div className="scorecard-table-wrap">
+              <table className="scorecard-data-table stats-batter-table">
+                <thead>
+                  <tr>
+                    <th className="batter-column">BATTER</th>
+                    <th>RUNS</th>
+                    <th>BALLS</th>
+                    <th>4s</th>
+                    <th>6s</th>
+                    <th>SR</th>
+                    <th>SHARE</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {batters.map((b: any, index: number) => {
+                    const runs = Number(b.runs ?? b.score ?? 0);
+                    const share = totalBatterRuns > 0
+                      ? (runs / totalBatterRuns) * 100
+                      : 0;
+
+                    return (
+                      <tr key={`${b.name ?? b.player ?? 'batter'}-${index}`}>
+                        <td className="batter-name">
+                          {b.name ?? b.player ?? b.batsman ?? 'Unknown'}
+                        </td>
+                        <td className="batting-runs">{runs}</td>
+                        <td>{b.balls ?? 0}</td>
+                        <td>{b.fours ?? b['4s'] ?? 0}</td>
+                        <td>{b.sixes ?? b['6s'] ?? 0}</td>
+                        <td>{b.sr ?? b.strike_rate ?? '—'}</td>
+                        <td>{share.toFixed(1)}%</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <h3 className="stats-analysis-title">
+              Boundary Contribution
+            </h3>
+
+            <div className="boundary-analysis">
+              <div className="boundary-row">
+                <span>Runs through fours</span>
+                <strong>{totalFours * 4}</strong>
+              </div>
+
+              <div className="boundary-row">
+                <span>Runs through sixes</span>
+                <strong>{totalSixes * 6}</strong>
+              </div>
+
+              <div className="boundary-row">
+                <span>Total boundary runs</span>
+                <strong>
+                  {totalFours * 4 + totalSixes * 6}
+                </strong>
+              </div>
+            </div>
+          </>
+        ) : (
+          <p className="muted">
+            Batting statistics are not available.
+          </p>
+        );
+      })() : (
+        <p className="muted">
+          Select a match to view batting statistics.
+        </p>
+      )}
+    </section>
+  )}
+
+                {tab === 'leaderboard' && (
+                  <section className="panel">
+                    <div className="panel-heading">
+                      <h2>
+                        <Trophy size={17} /> The sharpest cricket minds
+                      </h2>
+                      <span className="muted">
+                        {selectedMatch ? 'Selected match points' : 'Demo points'}
+                      </span>
+                    </div>
+
+                    {selectedMatch && leaderboardLoading ? (
+                      <div className="empty">
+                        <Activity size={25} />
+                        <p>Loading leaderboard for {selectedMatchTitle}…</p>
+                      </div>
+                    ) : leaderboardError && selectedMatch ? (
+                      <div className="empty">
+                        <Trophy size={28} />
+                        <h3>Unable to load this match leaderboard</h3>
+                        <p>
+                          {leaderboardError instanceof Error
+                            ? leaderboardError.message
+                            : 'Please try again.'}
+                        </p>
+                        <button
+                          className="primary-button"
+                          onClick={() => void refetchRealLeaderboard()}
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    ) : selectedLeaderboard.length ? (
+                      selectedLeaderboard.map((f: any, i: number) => (
+                        <div className="leaderboard-row" key={`${f.name}-${i}`}>
+                          <span className="rank">{i + 1}</span>
+                          <div className="avatar">{String(f.name ?? 'F').slice(0, 1)}</div>
+                          <div>
+                            <strong>{f.name ?? 'Fan'}</strong>
+                            <small>{f.picks ?? 0} predictions</small>
+                          </div>
+                          <b>
+                            {f.points ?? 0}
+                            <small>pts</small>
+                          </b>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="empty">
+                        <Trophy size={32} />
+                        <h3>The leaderboard is wide open</h3>
+                        <p>
+                          {selectedMatch
+                            ? 'Make a prediction for this match to get in the game.'
+                            : 'Make a prediction to get in the game.'}
+                        </p>
+                        <button
+                          className="primary-button"
+                          onClick={() => document.getElementById('predictions')?.scrollIntoView({ behavior: 'smooth' })}
+                        >
+                          Make your first prediction
+                        </button>
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                <section className="panel ask-panel" id="ask-match">
                   <div className="panel-heading">
                     <h2>
-                      <Trophy size={17} /> The sharpest cricket minds
+                      <Sparkles size={18} /> Ask the match <span className="ai-mini">AI</span>
                     </h2>
-                    <span className="muted">
-                      {selectedMatch ? 'Selected match points' : 'Demo points'}
+                    <ShieldCheck size={16} />
+                  </div>
+
+                  <p className="panel-description">
+                    Curious about the game? Get answers, not guesses.
+                  </p>
+
+                  <div className="suggestions">
+                    {['Who is the top scorer?', 'How many sixes?', 'What is the run rate?'].map((q) => (
+                      <button key={q} onClick={() => void ask(q)} disabled={asking}>
+                        {q} <ArrowUpRight size={12} />
+                      </button>
+                    ))}
+                  </div>
+
+                  <form
+                    className="ask-form"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void ask(question);
+                    }}
+                  >
+                    <Sparkles size={17} />
+                    <input
+                      aria-label="Ask a question about the match"
+                      placeholder="Ask anything about this match…"
+                      value={question}
+                      onChange={(e) => setQuestion(e.target.value)}
+                      maxLength={300}
+                      
+                    />
+                    <button aria-label="Ask the match" disabled={asking || !question.trim()}>
+                      {asking ? <Activity size={18} /> : <ArrowUpRight size={18} />}
+                    </button>
+                  </form>
+
+                  {(answer || asking) && (
+                    <div
+                      className={`ai-answer ${asking ? 'ai-answer-loading' : ''}`}
+                      role="status"
+                      aria-live="polite"
+                      aria-busy={asking}
+                    >
+                      {asking ? (
+                        <div className="ai-loading-content">
+                          <span className="ai-loading-spinner" />
+                          <div>
+                            <strong>Analysing the match</strong>
+                            <p>Checking the latest available match data…</p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="ai-answer-content">
+                          <div className="ai-answer-label">
+                            <Sparkles size={15} />
+                            MATCH INSIGHTS
+                          </div>
+                          <div className="ai-answer-formatted">
+                            {formatAiText(answer)}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="ai-footnote">
+                    <ShieldCheck size={12} /> Grounded in this match. Nothing made up.
+                  </div>
+                </section>
+              </div>
+
+              <div className="fan-column">
+                <section className="panel prediction-panel" id="predictions">
+                  <div className="panel-heading">
+                    <h2>
+                      <Zap size={17} /> Call the next over
+                    </h2>
+                    <span className="points-pill">+10 PTS</span>
+                  </div>
+                  <p className="panel-description">Your cricket instinct. Your moment.</p>
+
+                  <div className="prediction-round">
+                    <span>
+                      {selectedMatch
+                        ? realTargetOver !== null
+                          ? `REAL MATCH · OVER ${realTargetOver + 1}`
+                          : 'LIVE OVER UNAVAILABLE'
+                        : 'SELECT A LIVE MATCH'}
+                    </span>
+                    <span>
+                      <LockKeyhole size={12} /> Locks at first ball
                     </span>
                   </div>
 
-                  {selectedMatch && leaderboardLoading ? (
-                    <div className="empty">
-                      <Activity size={25} />
-                      <p>Loading leaderboard for {selectedMatchTitle}…</p>
-                    </div>
-                  ) : leaderboardError && selectedMatch ? (
-                    <div className="empty">
-                      <Trophy size={28} />
-                      <h3>Unable to load this match leaderboard</h3>
-                      <p>
-                        {leaderboardError instanceof Error
-                          ? leaderboardError.message
-                          : 'Please try again.'}
-                      </p>
-                      <button
-                        className="primary-button"
-                        onClick={() => void refetchRealLeaderboard()}
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  ) : selectedLeaderboard.length ? (
-                    selectedLeaderboard.map((f: any, i: number) => (
-                      <div className="leaderboard-row" key={`${f.name}-${i}`}>
-                        <span className="rank">{i + 1}</span>
-                        <div className="avatar">{String(f.name ?? 'F').slice(0, 1)}</div>
-                        <div>
-                          <strong>{f.name ?? 'Fan'}</strong>
-                          <small>{f.picks ?? 0} predictions</small>
-                        </div>
-                        <b>
-                          {f.points ?? 0}
-                          <small>pts</small>
-                        </b>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="empty">
-                      <Trophy size={32} />
-                      <h3>The leaderboard is wide open</h3>
-                      <p>
-                        {selectedMatch
-                          ? 'Make a prediction for this match to get in the game.'
-                          : 'Make a prediction to get in the game.'}
-                      </p>
-                      <button
-                        className="primary-button"
-                        onClick={() => document.getElementById('predictions')?.scrollIntoView({ behavior: 'smooth' })}
-                      >
-                        Make your first prediction
-                      </button>
-                    </div>
+                  <h3>How many runs in the next over?</h3>
+
+                  {selectedMatch && realTargetOver === null && (
+                    <p className="empty">
+                      {matchUnavailableForPredictions
+                        ? 'Predictions are closed because this match is not currently in progress.'
+                        : 'Waiting for the selected match’s live over information from SportScore.'}
+                    </p>
                   )}
-                </section>
-              )}
 
-              <section className="panel ask-panel" id="ask-match">
-                <div className="panel-heading">
-                  <h2>
-                    <Sparkles size={18} /> Ask the match <span className="ai-mini">AI</span>
-                  </h2>
-                  <ShieldCheck size={16} />
-                </div>
+                  {!selectedMatch && (
+                    <p className="empty">
+                      Select an available live match above to make a prediction.
+                    </p>
+                  )}
 
-                <p className="panel-description">
-                  Curious about the game? Get answers, not guesses.
-                </p>
+                  <div className="bucket-options">
+                    {buckets.map((b, i) => (
+                      <button
+                        className={(predicted ? chosen.bucket === b : pick === b) ? 'picked' : ''}
+                        key={b}
+                        onClick={() => setPick(b)}
+                        disabled={!selectedMatch || realTargetOver === null || predicted || busy}
+                      >
+                        <span>{b}</span>
+                        <small>{['Steady', 'Building', 'Big over'][i]}</small>
+                        {(predicted ? chosen.bucket === b : pick === b) && <Check size={13} />}
+                      </button>
+                    ))}
+                  </div>
 
-                <div className="suggestions">
-                  {['Who is the top scorer?', 'How many sixes?', 'What is the run rate?'].map((q) => (
-                    <button key={q} onClick={() => void ask(q)} disabled={asking}>
-                      {q} <ArrowUpRight size={12} />
-                    </button>
-                  ))}
-                </div>
-
-                <form
-                  className="ask-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void ask(question);
-                  }}
-                >
-                  <Sparkles size={17} />
-                  <input
-                    aria-label="Ask a question about the match"
-                    placeholder="Ask anything about this match…"
-                    value={question}
-                    onChange={(e) => setQuestion(e.target.value)}
-                    maxLength={300}
-                    
-                  />
-                  <button aria-label="Ask the match" disabled={asking || !question.trim()}>
-                    {asking ? <Activity size={18} /> : <ArrowUpRight size={18} />}
-                  </button>
-                </form>
-
-                {(answer || asking) && (
-                  <div
-                    className={`ai-answer ${asking ? 'ai-answer-loading' : ''}`}
-                    role="status"
-                    aria-live="polite"
-                    aria-busy={asking}
+                  <button
+                    className="primary-button predict-submit"
+                    onClick={() => void submitPrediction()}
+                    disabled={
+                      busy ||
+                      predicted ||
+                      !selectedMatch ||
+                      realTargetOver === null ||
+                      (!pick && !!session)
+                    }
                   >
-                    {asking ? (
-                      <div className="ai-loading-content">
-                        <span className="ai-loading-spinner" />
-                        <div>
-                          <strong>Analysing the match</strong>
-                          <p>Checking the latest available match data…</p>
+                    {predicted ? (
+                      <>
+                        <Check size={15} /> Prediction locked in
+                      </>
+                    ) : busy ? (
+                      'Locking your pick…'
+                    ) : (
+                      <>
+                        {session ? 'Lock my prediction' : 'Sign in to predict'}
+                        <ArrowUpRight size={16} />
+                      </>
+                    )}
+                  </button>
+                  <div className="prediction-note">
+                    Correct pick <strong>10 pts</strong>
+                    <span>·</span> Close call <strong>3 pts</strong>
+                  </div>
+                </section>
+
+                <section className="panel fan-chat" id="fan-chat">
+                  <div className="panel-heading">
+                    <h2>
+                      <MessageCircle size={17} /> Fan chat
+                    </h2>
+                    <span className="chat-live">
+                      <span className="live-dot" /> LIVE
+                    </span>
+                  </div>
+                  <div className="chat-caption">
+                    <Users size={13} /> One match. A million emotions.
+                  </div>
+                  <div className="chat-messages" ref={scrollRef} aria-label="Fan messages">
+                    {!selectedMatchSlug ? (
+                      <div className="chat-empty">
+                        <MessageCircle size={28} />
+                        <strong>Select a live match.</strong>
+                        <p>Choose a match above to join its fan conversation.</p>
+                      </div>
+                    ) : chatLoading && realChatMessages.length === 0 ? (
+                      <div className="chat-empty">
+                        <Activity size={24} />
+                        <strong>Loading fan chat…</strong>
+                      </div>
+                    ) : !realChatMessages.length ? (
+                      <div className="chat-empty">
+                        <MessageCircle size={28} />
+                        <strong>The stands are open.</strong>
+                        <p>Be the first to cheer your team on.</p>
+                        <div className="welcome-message">
+                          <span>👋</span> Keep it friendly. Keep it cricket.
                         </div>
                       </div>
                     ) : (
-                      <div className="ai-answer-content">
-                        <div className="ai-answer-label">
-                          <Sparkles size={15} />
-                          MATCH INSIGHTS
+                      realChatMessages.map((c: any) => (
+                        <div className="chat-message" key={c.id}>
+                          <span className="avatar">
+                            {c.profiles?.name?.slice(0, 1) ?? c.name?.slice(0, 1) ?? 'F'}
+                          </span>
+                          <div>
+                            <div className="chat-name">
+                              <strong>{c.profiles?.name ?? c.name ?? 'Fan'}</strong>
+                              <small>
+                                {new Date(c.created_at).toLocaleTimeString('en-IN', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  timeZone: 'Asia/Kolkata',
+                                })}
+                              </small>
+                            </div>
+                            <p>{c.text}</p>
+                          </div>
                         </div>
-                        <div className="ai-answer-formatted">
-                          {formatAiText(answer)}
-                        </div>
-                      </div>
+                      ))
                     )}
                   </div>
-                )}
+                  <div className="chat-input-wrap">
+                    <form onSubmit={sendChat}>
+                      <input
+                        aria-label="Chat message"
+                        placeholder={
+                          !selectedMatchSlug
+                            ? 'Select a live match first'
+                            : session
+                              ? 'Say it from the stands…'
+                              : 'Sign in to join the conversation'
+                        }
+                        value={chat}
+                        onChange={(e) => setChat(e.target.value)}
+                        maxLength={300}
+                        disabled={!selectedMatchSlug}
+                      />
+                      <button
+                        aria-label="Send chat message"
+                        disabled={chatBusy || !selectedMatchSlug || !chat.trim()}
+                        onClick={() => {
+                          if (!session) requireFan();
+                        }}
+                      >
+                        <Send size={16} />
+                      </button>
+                    </form>
+                    <span>
+                      <ShieldCheck size={11} /> AI-moderated · Good vibes only
+                    </span>
+                  </div>
+                </section>
 
-                <div className="ai-footnote">
-                  <ShieldCheck size={12} /> Grounded in this match. Nothing made up.
-                </div>
-              </section>
-            </div>
+                <section className="mini-leaderboard">
+                  <div>
+                    <Trophy size={18} />
+                    <h3>Got a feel for the game?</h3>
+                  </div>
+                  <p>Predict. Climb the ranks. Brag a little.</p>
+                 <button
+  onClick={() =>
+    navigate({
+      to: '.',
+      search: { tab: 'leaderboard' },
+      resetScroll: false,
+    })
+  }
+>
+                    View leaderboard <ArrowUpRight size={15} />
+                  </button>
+                </section>
 
-            <div className="fan-column">
-              <section className="panel prediction-panel" id="predictions">
-                <div className="panel-heading">
-                  <h2>
-                    <Zap size={17} /> Call the next over
-                  </h2>
-                  <span className="points-pill">+10 PTS</span>
-                </div>
-                <p className="panel-description">Your cricket instinct. Your moment.</p>
-
-                <div className="prediction-round">
-                  <span>
-                    {selectedMatch
-                      ? realTargetOver !== null
-                        ? `REAL MATCH · OVER ${realTargetOver + 1}`
-                        : 'LIVE OVER UNAVAILABLE'
-                      : 'SELECT A LIVE MATCH'}
-                  </span>
-                  <span>
-                    <LockKeyhole size={12} /> Locks at first ball
-                  </span>
-                </div>
-
-                <h3>How many runs in the next over?</h3>
-
-                {selectedMatch && realTargetOver === null && (
-                  <p className="empty">
-                    {matchUnavailableForPredictions
-                      ? 'Predictions are closed because this match is not currently in progress.'
-                      : 'Waiting for the selected match’s live over information from SportScore.'}
+                <div className="demo-disclaimer">
+                  <Radio size={14} />
+                  <p>
+                    Real match scores from SportScore.
+                    <br />
+                    Predictions and leaderboard are linked to the selected real match.
                   </p>
-                )}
-
-                {!selectedMatch && (
-                  <p className="empty">
-                    Select an available live match above to make a prediction.
-                  </p>
-                )}
-
-                <div className="bucket-options">
-                  {buckets.map((b, i) => (
-                    <button
-                      className={(predicted ? chosen.bucket === b : pick === b) ? 'picked' : ''}
-                      key={b}
-                      onClick={() => setPick(b)}
-                      disabled={!selectedMatch || realTargetOver === null || predicted || busy}
-                    >
-                      <span>{b}</span>
-                      <small>{['Steady', 'Building', 'Big over'][i]}</small>
-                      {(predicted ? chosen.bucket === b : pick === b) && <Check size={13} />}
-                    </button>
-                  ))}
                 </div>
-
-                <button
-                  className="primary-button predict-submit"
-                  onClick={() => void submitPrediction()}
-                  disabled={
-                    busy ||
-                    predicted ||
-                    !selectedMatch ||
-                    realTargetOver === null ||
-                    (!pick && !!session)
-                  }
-                >
-                  {predicted ? (
-                    <>
-                      <Check size={15} /> Prediction locked in
-                    </>
-                  ) : busy ? (
-                    'Locking your pick…'
-                  ) : (
-                    <>
-                      {session ? 'Lock my prediction' : 'Sign in to predict'}
-                      <ArrowUpRight size={16} />
-                    </>
-                  )}
-                </button>
-                <div className="prediction-note">
-                  Correct pick <strong>10 pts</strong>
-                  <span>·</span> Close call <strong>3 pts</strong>
-                </div>
-              </section>
-
-              <section className="panel fan-chat" id="fan-chat">
-                <div className="panel-heading">
-                  <h2>
-                    <MessageCircle size={17} /> Fan chat
-                  </h2>
-                  <span className="chat-live">
-                    <span className="live-dot" /> LIVE
-                  </span>
-                </div>
-                <div className="chat-caption">
-                  <Users size={13} /> One match. A million emotions.
-                </div>
-                <div className="chat-messages" ref={scrollRef} aria-label="Fan messages">
-                  {!selectedMatchSlug ? (
-                    <div className="chat-empty">
-                      <MessageCircle size={28} />
-                      <strong>Select a live match.</strong>
-                      <p>Choose a match above to join its fan conversation.</p>
-                    </div>
-                  ) : chatLoading && realChatMessages.length === 0 ? (
-                    <div className="chat-empty">
-                      <Activity size={24} />
-                      <strong>Loading fan chat…</strong>
-                    </div>
-                  ) : !realChatMessages.length ? (
-                    <div className="chat-empty">
-                      <MessageCircle size={28} />
-                      <strong>The stands are open.</strong>
-                      <p>Be the first to cheer your team on.</p>
-                      <div className="welcome-message">
-                        <span>👋</span> Keep it friendly. Keep it cricket.
-                      </div>
-                    </div>
-                  ) : (
-                    realChatMessages.map((c: any) => (
-                      <div className="chat-message" key={c.id}>
-                        <span className="avatar">
-                          {c.profiles?.name?.slice(0, 1) ?? c.name?.slice(0, 1) ?? 'F'}
-                        </span>
-                        <div>
-                          <div className="chat-name">
-                            <strong>{c.profiles?.name ?? c.name ?? 'Fan'}</strong>
-                            <small>
-                              {new Date(c.created_at).toLocaleTimeString('en-IN', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                                timeZone: 'Asia/Kolkata',
-                              })}
-                            </small>
-                          </div>
-                          <p>{c.text}</p>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-                <div className="chat-input-wrap">
-                  <form onSubmit={sendChat}>
-                    <input
-                      aria-label="Chat message"
-                      placeholder={
-                        !selectedMatchSlug
-                          ? 'Select a live match first'
-                          : session
-                            ? 'Say it from the stands…'
-                            : 'Sign in to join the conversation'
-                      }
-                      value={chat}
-                      onChange={(e) => setChat(e.target.value)}
-                      maxLength={300}
-                      disabled={!selectedMatchSlug}
-                    />
-                    <button
-                      aria-label="Send chat message"
-                      disabled={chatBusy || !selectedMatchSlug || !chat.trim()}
-                      onClick={() => {
-                        if (!session) requireFan();
-                      }}
-                    >
-                      <Send size={16} />
-                    </button>
-                  </form>
-                  <span>
-                    <ShieldCheck size={11} /> AI-moderated · Good vibes only
-                  </span>
-                </div>
-              </section>
-
-              <section className="mini-leaderboard">
-                <div>
-                  <Trophy size={18} />
-                  <h3>Got a feel for the game?</h3>
-                </div>
-                <p>Predict. Climb the ranks. Brag a little.</p>
-                <button onClick={() => navigate({ to: '.', search: { tab: 'leaderboard' } })}>
-                  View leaderboard <ArrowUpRight size={15} />
-                </button>
-              </section>
-
-              <div className="demo-disclaimer">
-                <Radio size={14} />
-                <p>
-                  Real match scores from SportScore.
-                  <br />
-                  Predictions and leaderboard are linked to the selected real match.
-                </p>
               </div>
             </div>
-          </div>
 
-          <footer className="main-footer">
-            <span className="footer-brand">
-              krikbuzz<span>.</span>
-            </span>
-            <span>Built for fans. Powered by the game.</span>
-            <span>
-              <span className="live-dot" /> Every 3 seconds, a new story.
-            </span>
-          </footer>
-        </main>
-      </div>
-
-      {notice && !authOpen && (
-        <div className="toast" role="status">
-          {notice}
-          <button aria-label="Dismiss message" onClick={() => setNotice('')}>
-            <X size={16} />
-          </button>
+            <footer className="main-footer">
+              <span className="footer-brand">
+                krikbuzz<span>.</span>
+              </span>
+              <span>Built for fans. Powered by the game.</span>
+              <span>
+                <span className="live-dot" /> Every 3 seconds, a new story.
+              </span>
+            </footer>
+          </main>
         </div>
-      )}
 
-      <Dialog open={authOpen} onOpenChange={setAuthOpen}>
-        <DialogContent className="auth-dialog">
-          <div className="auth-mark">
-            <Zap size={25} />
+        {notice && !authOpen && (
+          <div className="toast" role="status">
+            {notice}
+            <button aria-label="Dismiss message" onClick={() => setNotice('')}>
+              <X size={16} />
+            </button>
           </div>
-          <DialogTitle>{signup ? 'Join the fan zone' : 'Welcome back, cricket fan.'}</DialogTitle>
-          <DialogDescription>
-            {signup
-              ? 'One account. Every ball. All the banter.'
-              : 'Sign in to make predictions, chat and ask the match.'}
-          </DialogDescription>
-          <form onSubmit={auth}>
-            {signup && (
+        )}
+
+        <Dialog open={authOpen} onOpenChange={setAuthOpen}>
+          <DialogContent className="auth-dialog">
+            <div className="auth-mark">
+              <Zap size={25} />
+            </div>
+            <DialogTitle>{signup ? 'Join the fan zone' : 'Welcome back, cricket fan.'}</DialogTitle>
+            <DialogDescription>
+              {signup
+                ? 'One account. Every ball. All the banter.'
+                : 'Sign in to make predictions, chat and ask the match.'}
+            </DialogDescription>
+            <form onSubmit={auth}>
+              {signup && (
+                <label>
+                  Fan name
+                  <input
+                    name="name"
+                    required
+                    minLength={1}
+                    maxLength={50}
+                    placeholder="Your display name"
+                    autoComplete="nickname"
+                  />
+                </label>
+              )}
               <label>
-                Fan name
+                Email
+                <input name="email" type="email" required placeholder="you@example.com" autoComplete="email" />
+              </label>
+              <label>
+                Password
                 <input
-                  name="name"
+                  name="password"
+                  type="password"
                   required
-                  minLength={1}
-                  maxLength={50}
-                  placeholder="Your display name"
-                  autoComplete="nickname"
+                  minLength={8}
+                  maxLength={128}
+                  placeholder="At least 8 characters"
+                  autoComplete={signup ? 'new-password' : 'current-password'}
                 />
               </label>
-            )}
-            <label>
-              Email
-              <input name="email" type="email" required placeholder="you@example.com" autoComplete="email" />
-            </label>
-            <label>
-              Password
-              <input
-                name="password"
-                type="password"
-                required
-                minLength={8}
-                maxLength={128}
-                placeholder="At least 8 characters"
-                autoComplete={signup ? 'new-password' : 'current-password'}
-              />
-            </label>
-            {notice && <p className="auth-notice" role="status">{notice}</p>}
-            <button className="primary-button" disabled={authBusy}>
-              {authBusy ? 'Please wait…' : signup ? 'Create fan account' : 'Sign in'}
+              {notice && <p className="auth-notice" role="status">{notice}</p>}
+              <button className="primary-button" disabled={authBusy}>
+                {authBusy ? 'Please wait…' : signup ? 'Create fan account' : 'Sign in'}
+              </button>
+            </form>
+            <button
+              className="auth-switch"
+              onClick={() => {
+                setSignup(!signup);
+                setNotice('');
+              }}
+            >
+              {signup ? 'Already a fan? Sign in' : 'New here? Create an account'}
+              <ArrowUpRight size={13} />
             </button>
-          </form>
-          <button
-            className="auth-switch"
-            onClick={() => {
-              setSignup(!signup);
-              setNotice('');
-            }}
-          >
-            {signup ? 'Already a fan? Sign in' : 'New here? Create an account'}
-            <ArrowUpRight size={13} />
-          </button>
-          <div className="ai-footnote">
-            <ShieldCheck size={12} /> Your predictions. Your account. Always secure.
-          </div>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}
+            <div className="ai-footnote">
+              <ShieldCheck size={12} /> Your predictions. Your account. Always secure.
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+    );
+  }
